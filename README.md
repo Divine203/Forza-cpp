@@ -1,14 +1,16 @@
 # OpenRoad
 
-A small C++17 and OpenGL 3.3 environment for exploring procedurally generated terrain. This is the first playable rendering milestone before roads, cities, and vehicles.
+A small C++17 and OpenGL 3.3 environment built one milestone at a time. This version contains the foundation for procedural terrain: a flat indexed grid, a daytime skybox, and a free camera.
 
 ## Included
 
-- Deterministic hills and mountains generated with FastNoiseLite.
-- Terrain normals, slope-based materials, directional sunlight, and distance fog.
+- A 500×500 flat grid with 100 subdivisions, upward normals, and indexed triangles.
+- Simple green ground shading, directional sunlight, and distance fog.
 - A daytime cubemap skybox generated in code, with no texture assets required.
 - A free camera with mouse look and frame-rate-independent movement.
-- GLEW, GLFW, GLM, shaders, indexed meshes, depth testing, and resizable rendering.
+- GLEW, GLFW, GLM, shaders, depth testing, and resizable rendering.
+
+The next terrain milestone can displace the grid's Y coordinates with noise. Roads, cities, vehicles, and collision remain later work.
 
 ## Build and run
 
@@ -32,7 +34,7 @@ cmake --build build --parallel
 ./build/openroad.exe
 ```
 
-CMake downloads GLM 1.0.1 and FastNoiseLite 1.1.0 into the `build` directory. They are not installed globally. An internet connection is needed the first time CMake configures the project.
+CMake downloads GLM 1.0.1 into the `build` directory; it is not installed globally. An internet connection is needed the first time CMake configures the project.
 
 ## Controls
 
@@ -45,13 +47,13 @@ CMake downloads GLM 1.0.1 and FastNoiseLite 1.1.0 into the `build` directory. Th
 | Esc | Release the mouse |
 | Left click | Capture the mouse again |
 
-Close the window to exit. The camera can pass through the terrain because collision and physics belong to a later milestone.
+Close the window to exit. The camera can pass through the grid because collision and physics belong to a later milestone.
 
 ## Source layout
 
 - `main.cpp`: window setup, input, and the frame loop.
 - `src/Camera.*`: free-camera movement and mouse look.
-- `src/Terrain.*`: deterministic height sampling and terrain mesh creation.
+- `src/Terrain.*`: flat grid vertex and index generation.
 - `src/Skybox.*`: daytime cubemap and skybox mesh creation.
 - `src/Shader.*`: shader loading, compilation, and uniforms.
-- `shaders/`: terrain and skybox GLSL shaders.
+- `shaders/`: ground and skybox GLSL shaders.

@@ -6,20 +6,8 @@
 #include <cstddef>
 #include <vector>
 
-Terrain::Terrain(unsigned int seed)
+Terrain::Terrain()
 {
-    hillNoise.SetSeed(static_cast<int>(seed));
-    hillNoise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-    hillNoise.SetFrequency(0.008f);
-    hillNoise.SetFractalType(FastNoiseLite::FractalType_FBm);
-    hillNoise.SetFractalOctaves(4);
-
-    mountainNoise.SetSeed(static_cast<int>(seed + 1));
-    mountainNoise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-    mountainNoise.SetFrequency(0.0035f);
-    mountainNoise.SetFractalType(FastNoiseLite::FractalType_FBm);
-    mountainNoise.SetFractalOctaves(5);
-
     createMesh();
 }
 
@@ -28,16 +16,6 @@ Terrain::~Terrain()
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
-}
-
-float Terrain::heightAt(float x, float z) const
-{
-    const float hills = hillNoise.GetNoise(x, z) * 9.0f;
-    const float mountainValue = mountainNoise.GetNoise(x, z) * 0.5f + 0.5f;
-    const float mountainMask = glm::smoothstep(0.42f, 0.82f, mountainValue);
-    const float mountains = mountainMask * 52.0f;
-
-    return hills + mountains;
 }
 
 void Terrain::draw() const
@@ -68,18 +46,10 @@ void Terrain::createMesh()
         {
             const float x = -halfSize + column * cellSize;
             const float z = -halfSize + row * cellSize;
-            const float y = heightAt(x, z);
+            const glm::vec3 position(x, 0.0f, z);
+            const glm::vec3 normal(0.0f, 1.0f, 0.0f);
 
-            const float leftHeight = heightAt(x - cellSize, z);
-            const float rightHeight = heightAt(x + cellSize, z);
-            const float lowerHeight = heightAt(x, z - cellSize);
-            const float higherHeight = heightAt(x, z + cellSize);
-            const glm::vec3 normal = glm::normalize(glm::vec3(
-                leftHeight - rightHeight,
-                2.0f * cellSize,
-                lowerHeight - higherHeight));
-
-            vertices.push_back({glm::vec3(x, y, z), normal});
+            vertices.push_back({position, normal});
         }
     }
 

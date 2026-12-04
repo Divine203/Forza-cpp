@@ -16,7 +16,7 @@ pacman -S --needed git \
   mingw-w64-ucrt-x86_64-glfw
 ```
 
-GLM and FastNoiseLite do not need separate packages. CMake downloads them into the project's `build` directory during the first configuration.
+GLM does not need a separate package. CMake downloads it into the project's `build` directory during the first configuration.
 
 ## Build and run
 
@@ -28,8 +28,6 @@ cmake --build build --parallel
 ./build/openroad.exe
 ```
 
-Use `build-openroad` as a descriptive directory name if `build` is already used for something else.
-
 ## Troubleshooting
 
 - **`Package glew was not found` or `Package glfw3 was not found`:** Install the UCRT64 GLEW or GLFW package listed above in the MSYS2 UCRT64 terminal.
@@ -39,13 +37,3 @@ Use `build-openroad` as a descriptive directory name if `build` is already used 
 - **Linker errors mentioning OpenGL:** Keep the `OpenGL::GL` linkage in `CMakeLists.txt`; it resolves to `opengl32` on Windows.
 
 Do not link GLFW `.lib` files built for MSVC with this MinGW/UCRT64 build. Use libraries installed for the same toolchain as `g++`.
-
-
-
-# Run
-
-```cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release```
-```cmake --build build --parallel```
-```.\build\openroad.exe```
-
-

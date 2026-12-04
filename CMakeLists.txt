@@ -20,20 +20,7 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-FetchContent_Declare(
-    fastnoiselite
-    GIT_REPOSITORY https://github.com/Auburn/FastNoiseLite.git
-    GIT_TAG v1.1.0
-    GIT_SHALLOW TRUE
-)
-
-FetchContent_MakeAvailable(glm fastnoiselite)
-
-add_library(fast_noise_lite INTERFACE)
-target_include_directories(
-    fast_noise_lite SYSTEM INTERFACE
-    "${fastnoiselite_SOURCE_DIR}/Cpp"
-)
+FetchContent_MakeAvailable(glm)
 
 add_executable(
     openroad
@@ -57,7 +44,6 @@ target_link_libraries(
     PkgConfig::GLFW
     OpenGL::GL
     glm::glm
-    fast_noise_lite
 )
 
 if(MSVC)
