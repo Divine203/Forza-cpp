@@ -26,7 +26,7 @@ The focus is on creating an immersive driving experience, with particular attent
 | C++17/20 | Main programming language |
 | OpenGL 3.3+ / 4.x | Graphics rendering |
 | GLFW | Window creation and input handling |
-| GLAD | OpenGL function loading |
+| GLEW | OpenGL function loading |
 | GLM | Mathematics and linear algebra |
 
 ## Suggested Utility Libraries
@@ -157,7 +157,7 @@ OpenRoad/
 
 - [ ] Set up C++ project using CMake.
 - [ ] Integrate GLFW.
-- [ ] Integrate GLAD.
+- [ ] Integrate GLEW.
 - [ ] Integrate GLM.
 - [ ] Integrate OpenGL.
 - [ ] Create application entry point.
