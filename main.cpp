@@ -195,12 +195,22 @@ void run(GLFWwindow* window)
             glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+            glActiveTexture(GL_TEXTURE5);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.irradianceTexture());
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.prefilterTexture());
+            glActiveTexture(GL_TEXTURE7);
+            glBindTexture(GL_TEXTURE_2D, skybox.brdfLutTexture());
             glActiveTexture(GL_TEXTURE8);
             glBindTexture(GL_TEXTURE_2D_ARRAY, shadowMap.textureArray());
+
             const auto& lightMatrices = shadowMap.lightSpaceMatrices();
             const glm::vec3 cascadeSplits = shadowMap.cascadeSplits();
             const glm::vec3 cascadeTexelSizes = shadowMap.cascadeTexelSizes();
-            const auto bindShadowUniforms = [&](const Shader& shader) {
+            const auto bindEnvironmentUniforms = [&](const Shader& shader) {
+                shader.setInt("uIrradianceMap", 5);
+                shader.setInt("uPrefilterMap", 6);
+                shader.setInt("uBrdfLut", 7);
                 shader.setInt("uShadowMap", 8);
                 shader.setMat4("uLightSpaceMatrices[0]", lightMatrices[0]);
                 shader.setMat4("uLightSpaceMatrices[1]", lightMatrices[1]);
@@ -217,7 +227,7 @@ void run(GLFWwindow* window)
             terrainShader.setVec3("uFogColor", fogColor);
             terrainShader.setVec3("uCarPosition", car.getPosition());
             terrainShader.setVec3("uCarForward", car.getForward());
-            bindShadowUniforms(terrainShader);
+            bindEnvironmentUniforms(terrainShader);
             terrain.draw(terrainShader);
 
             modelShader.use();
@@ -226,16 +236,7 @@ void run(GLFWwindow* window)
             modelShader.setVec3("uSunDirection", sunDirection);
             modelShader.setVec3("uCameraPosition", camera.getPosition());
             modelShader.setVec3("uFogColor", fogColor);
-            modelShader.setInt("uIrradianceMap", 5);
-            modelShader.setInt("uPrefilterMap", 6);
-            modelShader.setInt("uBrdfLut", 7);
-            glActiveTexture(GL_TEXTURE5);
-            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.irradianceTexture());
-            glActiveTexture(GL_TEXTURE6);
-            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.prefilterTexture());
-            glActiveTexture(GL_TEXTURE7);
-            glBindTexture(GL_TEXTURE_2D, skybox.brdfLutTexture());
-            bindShadowUniforms(modelShader);
+            bindEnvironmentUniforms(modelShader);
             car.draw(modelShader);
 
             skyboxShader.use();

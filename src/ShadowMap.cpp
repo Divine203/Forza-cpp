@@ -134,7 +134,7 @@ void ShadowMap::beginCascade(int cascadeIndex)
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 2.0f);
+    glPolygonOffset(2.0f, 4.0f);
 
     shader.use();
     shader.setMat4("uLightSpaceMatrix", matrices[cascadeIndex]);
