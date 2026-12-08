@@ -1,6 +1,9 @@
 #include "Skybox.h"
 
+#include "Shader.h"
+
 #include <GL/glew.h>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -24,10 +27,12 @@ glm::vec3 directionForFace(int face, float u, float v)
 }
 }
 
-Skybox::Skybox(const glm::vec3& sunDirection)
+Skybox::Skybox(const glm::vec3& sunDirection, const std::string& shaderDirectory)
 {
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     createCubeMesh();
     createDaytimeTexture(sunDirection);
+    createIblTextures(shaderDirectory);
 }
 
 Skybox::~Skybox()
@@ -36,6 +41,27 @@ Skybox::~Skybox()
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
     glDeleteTextures(1, &texture);
+    if (irradianceMap != 0)
+        glDeleteTextures(1, &irradianceMap);
+    if (prefilterMap != 0)
+        glDeleteTextures(1, &prefilterMap);
+    if (brdfLut != 0)
+        glDeleteTextures(1, &brdfLut);
+}
+
+unsigned int Skybox::irradianceTexture() const
+{
+    return irradianceMap;
+}
+
+unsigned int Skybox::prefilterTexture() const
+{
+    return prefilterMap;
+}
+
+unsigned int Skybox::brdfLutTexture() const
+{
+    return brdfLut;
 }
 
 void Skybox::draw() const
@@ -97,10 +123,10 @@ void Skybox::createCubeMesh()
 
 void Skybox::createDaytimeTexture(const glm::vec3& sunDirection)
 {
-    constexpr int resolution = 256;
+    constexpr int resolution = 512;
     const glm::vec3 horizonColor = glm::pow(glm::vec3(0.72f, 0.86f, 0.96f), glm::vec3(2.2f));
     const glm::vec3 zenithColor = glm::pow(glm::vec3(0.16f, 0.42f, 0.78f), glm::vec3(2.2f));
-    const glm::vec3 lowerSkyColor = glm::pow(glm::vec3(0.55f, 0.67f, 0.75f), glm::vec3(2.2f));
+    const glm::vec3 lowerSkyColor = glm::pow(glm::vec3(0.20f, 0.22f, 0.20f), glm::vec3(2.2f));
 
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
@@ -122,8 +148,8 @@ void Skybox::createDaytimeTexture(const glm::vec3& sunDirection)
 
                 if (direction.y < 0.0f)
                 {
-                    const float lowerBlend = glm::clamp(-direction.y * 2.0f, 0.0f, 1.0f);
-                    color = glm::mix(horizonColor, lowerSkyColor, lowerBlend);
+                    const float lowerBlend = glm::clamp(-direction.y * 4.0f, 0.0f, 1.0f);
+                    color = glm::mix(horizonColor, lowerSkyColor, std::pow(lowerBlend, 0.65f));
                 }
 
                 const float sunAmount = glm::max(glm::dot(direction, sunDirection), 0.0f);
@@ -151,9 +177,132 @@ void Skybox::createDaytimeTexture(const glm::vec3& sunDirection)
             pixels.data());
     }
 
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+}
+
+void Skybox::createIblTextures(const std::string& shaderDirectory)
+{
+    const std::string cubemapVert = shaderDirectory + "/ibl_cubemap.vert";
+    const std::string irradianceFrag = shaderDirectory + "/ibl_irradiance.frag";
+    const std::string prefilterFrag = shaderDirectory + "/ibl_prefilter.frag";
+    const std::string fullscreenVert = shaderDirectory + "/fullscreen.vert";
+    const std::string brdfFrag = shaderDirectory + "/ibl_brdf.frag";
+
+    Shader irradianceShader(cubemapVert, irradianceFrag);
+    Shader prefilterShader(cubemapVert, prefilterFrag);
+    Shader brdfShader(fullscreenVert, brdfFrag);
+
+    const glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+    const std::array<glm::mat4, 6> captureViews = {
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3(-1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  1.0f,  0.0f), glm::vec3(0.0f,  0.0f,  1.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f, -1.0f,  0.0f), glm::vec3(0.0f,  0.0f, -1.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  0.0f,  1.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  0.0f, -1.0f), glm::vec3(0.0f, -1.0f,  0.0f))
+    };
+
+    unsigned int captureFbo = 0;
+    glGenFramebuffers(1, &captureFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, captureFbo);
+
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+
+    // 1. Irradiance cubemap (32x32)
+    constexpr int irradianceSize = 32;
+    glGenTextures(1, &irradianceMap);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+    for (int face = 0; face < 6; ++face)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGB16F, irradianceSize, irradianceSize, 0, GL_RGB, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    irradianceShader.use();
+    irradianceShader.setInt("uEnvironmentMap", 0);
+    irradianceShader.setMat4("uProjection", captureProjection);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+
+    glViewport(0, 0, irradianceSize, irradianceSize);
+    glBindVertexArray(vertexArray);
+    for (int face = 0; face < 6; ++face)
+    {
+        irradianceShader.setMat4("uView", captureViews[face]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, irradianceMap, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
+    }
+
+    // 2. Prefiltered specular cubemap (128x128, 5 mip levels)
+    constexpr int prefilterSize = 128;
+    constexpr int maxMipLevels = 5;
+    glGenTextures(1, &prefilterMap);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+    for (int face = 0; face < 6; ++face)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGB16F, prefilterSize, prefilterSize, 0, GL_RGB, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+
+    prefilterShader.use();
+    prefilterShader.setInt("uEnvironmentMap", 0);
+    prefilterShader.setMat4("uProjection", captureProjection);
+    prefilterShader.setFloat("uEnvResolution", 512.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+
+    for (int mip = 0; mip < maxMipLevels; ++mip)
+    {
+        const int mipSize = prefilterSize >> mip;
+        glViewport(0, 0, mipSize, mipSize);
+        const float roughness = static_cast<float>(mip) / static_cast<float>(maxMipLevels - 1);
+        prefilterShader.setFloat("uRoughness", roughness);
+
+        for (int face = 0; face < 6; ++face)
+        {
+            prefilterShader.setMat4("uView", captureViews[face]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, prefilterMap, mip);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
+        }
+    }
+
+    // 3. BRDF integration LUT (512x512)
+    constexpr int brdfSize = 512;
+    glGenTextures(1, &brdfLut);
+    glBindTexture(GL_TEXTURE_2D, brdfLut);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, brdfSize, brdfSize, 0, GL_RG, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    unsigned int emptyVao = 0;
+    glGenVertexArrays(1, &emptyVao);
+    glBindVertexArray(emptyVao);
+
+    glViewport(0, 0, brdfSize, brdfSize);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, brdfLut, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    brdfShader.use();
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glBindVertexArray(0);
+    glDeleteVertexArrays(1, &emptyVao);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &captureFbo);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
 }

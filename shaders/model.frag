@@ -3,51 +3,187 @@
 in vec3 vWorldPosition;
 in vec3 vNormal;
 in vec2 vTextureCoordinates;
+in vec4 vTangent;
 
 uniform sampler2D uBaseColorTexture;
-uniform bool uHasTexture;
+uniform sampler2D uMetallicRoughnessTexture;
+uniform sampler2D uNormalTexture;
+uniform sampler2D uOcclusionTexture;
+uniform sampler2D uEmissiveTexture;
+
+uniform samplerCube uIrradianceMap;
+uniform samplerCube uPrefilterMap;
+uniform sampler2D uBrdfLut;
+
+uniform int uHasBaseColorTexture;
+uniform int uHasMetallicRoughnessTexture;
+uniform int uHasNormalTexture;
+uniform int uHasOcclusionTexture;
+uniform int uHasEmissiveTexture;
+uniform int uIsBlended;
+
 uniform vec4 uBaseColorFactor;
+uniform vec3 uEmissiveFactor;
+uniform float uMetallicFactor;
+uniform float uRoughnessFactor;
+uniform float uNormalScale;
+uniform float uOcclusionStrength;
+uniform float uClearcoatFactor;
+uniform float uClearcoatRoughnessFactor;
+
 uniform vec3 uSunDirection;
 uniform vec3 uCameraPosition;
 uniform vec3 uFogColor;
 
 out vec4 fragmentColor;
 
+const float PI = 3.14159265359;
+const float MAX_REFLECTION_LOD = 4.0;
+
+float distributionGGX(float NdotH, float roughness)
+{
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * denom * denom, 1e-6);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness)
+{
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 1e-6);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness)
+{
+    return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0)
+{
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 resolveNormal()
+{
+    vec3 N = normalize(vNormal);
+    if (!gl_FrontFacing)
+        N = -N;
+
+    if (uHasNormalTexture == 0 || abs(vTangent.w) < 0.5)
+        return N;
+
+    vec3 T = normalize(vTangent.xyz - N * dot(N, vTangent.xyz));
+    vec3 B = cross(N, T) * vTangent.w;
+    vec3 mapNormal = texture(uNormalTexture, vTextureCoordinates).xyz * 2.0 - 1.0;
+    mapNormal.xy *= uNormalScale;
+    return normalize(mat3(T, B, N) * mapNormal);
+}
+
 void main()
 {
     vec4 baseColor = uBaseColorFactor;
-    if (uHasTexture)
+    if (uHasBaseColorTexture != 0)
         baseColor *= texture(uBaseColorTexture, vTextureCoordinates);
 
-    if (baseColor.a < 0.05)
+    if (uIsBlended == 0 && baseColor.a < 0.05)
         discard;
 
-    vec3 normal = normalize(vNormal);
-    if (!gl_FrontFacing)
-        normal = -normal;
+    vec3 albedo = baseColor.rgb;
+    float metallic = clamp(uMetallicFactor, 0.0, 1.0);
+    float roughness = clamp(uRoughnessFactor, 0.04, 1.0);
+    if (uHasMetallicRoughnessTexture != 0)
+    {
+        vec4 mr = texture(uMetallicRoughnessTexture, vTextureCoordinates);
+        roughness = clamp(roughness * mr.g, 0.04, 1.0);
+        metallic = clamp(metallic * mr.b, 0.0, 1.0);
+    }
 
-    vec3 sunDirection = normalize(uSunDirection);
-    float diffuse = max(dot(normal, sunDirection), 0.0);
+    float ao = 1.0;
+    if (uHasOcclusionTexture != 0)
+    {
+        float occ = texture(uOcclusionTexture, vTextureCoordinates).r;
+        ao = mix(1.0, occ, clamp(uOcclusionStrength, 0.0, 1.0));
+    }
 
-    vec3 skyAmbient = pow(vec3(0.45, 0.65, 0.92), vec3(2.2)) * 0.85;
-    vec3 groundAmbient = pow(vec3(0.28, 0.26, 0.22), vec3(2.2)) * 0.55;
-    vec3 ambient = mix(groundAmbient, skyAmbient, normal.y * 0.5 + 0.5);
-    vec3 sunLight = vec3(2.4, 2.3, 2.1) * diffuse;
+    vec3 emissive = uEmissiveFactor;
+    if (uHasEmissiveTexture != 0)
+        emissive *= texture(uEmissiveTexture, vTextureCoordinates).rgb;
 
-    vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
-    vec3 halfwayDirection = normalize(sunDirection + viewDirection);
-    float ndotv = max(dot(normal, viewDirection), 0.0);
-    float fresnel = mix(0.04, 0.65, pow(1.0 - ndotv, 5.0));
-    float specular = pow(max(dot(normal, halfwayDirection), 0.0), 96.0);
+    vec3 N = resolveNormal();
+    vec3 V = normalize(uCameraPosition - vWorldPosition);
+    vec3 L = normalize(uSunDirection);
+    vec3 H = normalize(V + L);
+    vec3 R = reflect(-V, N);
 
-    vec3 color = baseColor.rgb * (ambient + sunLight);
-    color += mix(vec3(0.0), skyAmbient * 0.55, fresnel);
-    color += vec3(3.2, 3.0, 2.75) * (specular * (0.35 + fresnel));
+    float NdotV = max(dot(N, V), 1e-4);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotH = max(dot(N, H), 0.0);
+    float HdotV = max(dot(H, V), 0.0);
+
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 sunRadiance = vec3(3.0, 2.85, 2.6);
+
+    // Direct sunlight Cook-Torrance BRDF
+    float NDF = distributionGGX(NdotH, roughness);
+    float G = geometrySmith(NdotV, NdotL, roughness);
+    vec3 F = fresnelSchlick(HdotV, F0);
+
+    vec3 specularDirect = (NDF * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    vec3 directLighting = (kD * albedo / PI + specularDirect) * sunRadiance * NdotL;
+
+    // Indirect IBL
+    vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+    vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
+    vec3 irradiance = texture(uIrradianceMap, N).rgb;
+    vec3 diffuseIbl = irradiance * albedo;
+
+    vec3 prefilteredColor = textureLod(uPrefilterMap, R, roughness * MAX_REFLECTION_LOD).rgb;
+    vec2 brdf = texture(uBrdfLut, vec2(NdotV, roughness)).rg;
+    vec3 specularIbl = prefilteredColor * (F_ibl * brdf.x + brdf.y);
+
+    vec3 ambient = (kD_ibl * diffuseIbl + specularIbl) * ao;
+    vec3 color = ambient + directLighting;
+
+    // Automotive clearcoat layer (KHR_materials_clearcoat)
+    float clearcoat = clamp(uClearcoatFactor, 0.0, 1.0);
+    if (clearcoat > 0.0)
+    {
+        float ccRoughness = clamp(uClearcoatRoughnessFactor, 0.04, 1.0);
+        float Fc = fresnelSchlick(NdotV, vec3(0.04)).r * clearcoat;
+        float FcDirect = fresnelSchlick(HdotV, vec3(0.04)).r * clearcoat;
+
+        float ccNDF = distributionGGX(NdotH, ccRoughness);
+        float ccG = geometrySmith(NdotV, NdotL, ccRoughness);
+        float ccDirect = (ccNDF * ccG * FcDirect) / max(4.0 * NdotV * NdotL, 1e-4);
+
+        vec3 ccPrefiltered = textureLod(uPrefilterMap, R, ccRoughness * MAX_REFLECTION_LOD).rgb;
+        vec2 ccBrdf = texture(uBrdfLut, vec2(NdotV, ccRoughness)).rg;
+        vec3 ccIbl = ccPrefiltered * (Fc * ccBrdf.x + ccBrdf.y) * ao;
+
+        color = color * (1.0 - Fc) + vec3(ccDirect) * sunRadiance * NdotL + ccIbl;
+    }
+
+    color += emissive;
+
+    float outAlpha = baseColor.a;
+    if (uIsBlended != 0)
+    {
+        float fresnelGlass = fresnelSchlick(NdotV, vec3(0.04)).r;
+        outAlpha = clamp(baseColor.a + fresnelGlass * (1.0 - baseColor.a), 0.0, 1.0);
+    }
 
     float cameraDistance = length(uCameraPosition - vWorldPosition);
     float fogAmount = 1.0 - exp(-pow(cameraDistance * 0.0025, 2.0));
     fogAmount = clamp(fogAmount, 0.0, 1.0);
-    vec3 linearFogColor = pow(uFogColor, vec3(2.2));
+    vec3 linearFogColor = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
 
-    fragmentColor = vec4(mix(color, linearFogColor, fogAmount), baseColor.a);
+    fragmentColor = vec4(mix(color, linearFogColor, fogAmount), outAlpha);
 }

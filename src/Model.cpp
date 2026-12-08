@@ -161,6 +161,17 @@ void Model::load(const std::string& path)
     if (!warning.empty())
         std::cout << "Model warning: " << warning << '\n';
 
+    auto resolveImageIndex = [&](int textureIndex) -> int {
+        if (textureIndex >= 0 && textureIndex < static_cast<int>(source.textures.size()))
+        {
+            const int imageIndex = source.textures[textureIndex].source;
+            if (imageIndex >= 0 && imageIndex < static_cast<int>(source.images.size()))
+                return imageIndex;
+        }
+        return -1;
+    };
+
+    std::vector<bool> imageIsSrgb(source.images.size(), false);
     materials.resize(source.materials.size() + 1);
     for (size_t index = 0; index < source.materials.size(); ++index)
     {
@@ -179,9 +190,42 @@ void Model::load(const std::string& path)
                 static_cast<float>(color[3]));
         }
 
-        const int textureIndex = sourceMaterial.pbrMetallicRoughness.baseColorTexture.index;
-        if (textureIndex >= 0 && textureIndex < static_cast<int>(source.textures.size()))
-            material.textureIndex = source.textures[textureIndex].source;
+        material.metallicFactor = static_cast<float>(sourceMaterial.pbrMetallicRoughness.metallicFactor);
+        material.roughnessFactor = static_cast<float>(sourceMaterial.pbrMetallicRoughness.roughnessFactor);
+
+        if (sourceMaterial.emissiveFactor.size() == 3)
+        {
+            material.emissiveFactor = glm::vec3(
+                static_cast<float>(sourceMaterial.emissiveFactor[0]),
+                static_cast<float>(sourceMaterial.emissiveFactor[1]),
+                static_cast<float>(sourceMaterial.emissiveFactor[2]));
+        }
+
+        material.baseColorTexture = resolveImageIndex(sourceMaterial.pbrMetallicRoughness.baseColorTexture.index);
+        if (material.baseColorTexture >= 0)
+            imageIsSrgb[material.baseColorTexture] = true;
+
+        material.metallicRoughnessTexture = resolveImageIndex(sourceMaterial.pbrMetallicRoughness.metallicRoughnessTexture.index);
+
+        material.normalTexture = resolveImageIndex(sourceMaterial.normalTexture.index);
+        material.normalScale = static_cast<float>(sourceMaterial.normalTexture.scale);
+
+        material.occlusionTexture = resolveImageIndex(sourceMaterial.occlusionTexture.index);
+        material.occlusionStrength = static_cast<float>(sourceMaterial.occlusionTexture.strength);
+
+        material.emissiveTexture = resolveImageIndex(sourceMaterial.emissiveTexture.index);
+        if (material.emissiveTexture >= 0)
+            imageIsSrgb[material.emissiveTexture] = true;
+
+        const auto clearcoatIt = sourceMaterial.extensions.find("KHR_materials_clearcoat");
+        if (clearcoatIt != sourceMaterial.extensions.end() && clearcoatIt->second.IsObject())
+        {
+            const tinygltf::Value& clearcoat = clearcoatIt->second;
+            if (clearcoat.Has("clearcoatFactor") && clearcoat.Get("clearcoatFactor").IsNumber())
+                material.clearcoatFactor = static_cast<float>(clearcoat.Get("clearcoatFactor").GetNumberAsDouble());
+            if (clearcoat.Has("clearcoatRoughnessFactor") && clearcoat.Get("clearcoatRoughnessFactor").IsNumber())
+                material.clearcoatRoughnessFactor = static_cast<float>(clearcoat.Get("clearcoatRoughnessFactor").GetNumberAsDouble());
+        }
     }
 
     textures.resize(source.images.size());
@@ -212,8 +256,11 @@ void Model::load(const std::string& path)
             uploadData = rgbaPixels.data();
         }
 
+        const bool useSrgb = imageIsSrgb[index];
         const GLenum format = (image.component == 4 || image.component == 3) ? GL_RGBA : GL_RED;
-        const GLenum internalFormat = (image.component == 4 || image.component == 3) ? GL_SRGB8_ALPHA8 : GL_R8;
+        const GLenum internalFormat = (image.component == 4 || image.component == 3)
+            ? (useSrgb ? GL_SRGB8_ALPHA8 : GL_RGBA8)
+            : GL_R8;
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
@@ -263,11 +310,15 @@ void Model::load(const std::string& path)
                     const std::vector<float> positions = readFloats(source, primitive.attributes.at("POSITION"));
                     const bool hasNormals = primitive.attributes.find("NORMAL") != primitive.attributes.end();
                     const bool hasTextureCoordinates = primitive.attributes.find("TEXCOORD_0") != primitive.attributes.end();
+                    const bool hasTangents = primitive.attributes.find("TANGENT") != primitive.attributes.end();
                     const std::vector<float> normals = hasNormals
                         ? readFloats(source, primitive.attributes.at("NORMAL"))
                         : std::vector<float>();
                     const std::vector<float> textureCoordinates = hasTextureCoordinates
                         ? readFloats(source, primitive.attributes.at("TEXCOORD_0"))
+                        : std::vector<float>();
+                    const std::vector<float> tangents = hasTangents
+                        ? readFloats(source, primitive.attributes.at("TANGENT"))
                         : std::vector<float>();
 
                     const size_t vertexCount = positions.size() / 3;
@@ -297,10 +348,24 @@ void Model::load(const std::string& path)
                                 textureCoordinates[vertexIndex * 2 + 1]);
                         }
 
+                        glm::vec4 tangent(0.0f);
+                        if (hasTangents)
+                        {
+                            const glm::vec3 rawTangent(
+                                tangents[vertexIndex * 4],
+                                tangents[vertexIndex * 4 + 1],
+                                tangents[vertexIndex * 4 + 2]);
+                            const glm::vec3 transformedTangent = glm::mat3(worldTransform) * rawTangent;
+                            const float len = glm::length(transformedTangent);
+                            if (len > 1e-6f)
+                                tangent = glm::vec4(transformedTangent / len, tangents[vertexIndex * 4 + 3]);
+                        }
+
                         Vertex vertex;
                         vertex.position = glm::vec3(worldTransform * glm::vec4(position, 1.0f));
                         vertex.normal = glm::normalize(normalTransform * normal);
                         vertex.textureCoordinates = textureCoordinate;
+                        vertex.tangent = tangent;
                         mesh.vertices.push_back(vertex);
                     }
 
@@ -313,6 +378,41 @@ void Model::load(const std::string& path)
                         mesh.indices.resize(vertexCount);
                         for (size_t index = 0; index < vertexCount; ++index)
                             mesh.indices[index] = static_cast<unsigned int>(index);
+                    }
+
+                    if (!hasTangents && hasTextureCoordinates)
+                    {
+                        std::vector<glm::vec3> accumTangents(vertexCount, glm::vec3(0.0f));
+                        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+                        {
+                            const unsigned int i0 = mesh.indices[i];
+                            const unsigned int i1 = mesh.indices[i + 1];
+                            const unsigned int i2 = mesh.indices[i + 2];
+
+                            const glm::vec3 e1 = mesh.vertices[i1].position - mesh.vertices[i0].position;
+                            const glm::vec3 e2 = mesh.vertices[i2].position - mesh.vertices[i0].position;
+                            const glm::vec2 duv1 = mesh.vertices[i1].textureCoordinates - mesh.vertices[i0].textureCoordinates;
+                            const glm::vec2 duv2 = mesh.vertices[i2].textureCoordinates - mesh.vertices[i0].textureCoordinates;
+
+                            const float det = duv1.x * duv2.y - duv2.x * duv1.y;
+                            if (std::abs(det) < 1e-8f)
+                                continue;
+
+                            const float invDet = 1.0f / det;
+                            const glm::vec3 t = (e1 * duv2.y - e2 * duv1.y) * invDet;
+                            accumTangents[i0] += t;
+                            accumTangents[i1] += t;
+                            accumTangents[i2] += t;
+                        }
+
+                        for (size_t v = 0; v < vertexCount; ++v)
+                        {
+                            const glm::vec3& n = mesh.vertices[v].normal;
+                            glm::vec3 t = accumTangents[v] - n * glm::dot(n, accumTangents[v]);
+                            const float len = glm::length(t);
+                            if (len > 1e-6f)
+                                mesh.vertices[v].tangent = glm::vec4(t / len, 1.0f);
+                        }
                     }
 
                     rawMeshes.push_back(std::move(mesh));
@@ -362,6 +462,7 @@ void Model::load(const std::string& path)
             {
                 vertex.position = glm::vec3(vertex.position.z, vertex.position.y, -vertex.position.x);
                 vertex.normal = glm::vec3(vertex.normal.z, vertex.normal.y, -vertex.normal.x);
+                vertex.tangent = glm::vec4(vertex.tangent.z, vertex.tangent.y, -vertex.tangent.x, vertex.tangent.w);
             }
         }
     }
@@ -390,6 +491,8 @@ void Model::load(const std::string& path)
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, textureCoordinates)));
         glEnableVertexAttribArray(2);
+        glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, tangent)));
+        glEnableVertexAttribArray(3);
 
         meshes.push_back(mesh);
     }
@@ -403,6 +506,22 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
 {
     shader.setMat4("uModel", transform);
     shader.setInt("uBaseColorTexture", 0);
+    shader.setInt("uMetallicRoughnessTexture", 1);
+    shader.setInt("uNormalTexture", 2);
+    shader.setInt("uOcclusionTexture", 3);
+    shader.setInt("uEmissiveTexture", 4);
+
+    auto bindMaterialTexture = [&](int textureIndex, int unit, const char* hasFlagName) {
+        const bool hasTexture = textureIndex >= 0 &&
+            textureIndex < static_cast<int>(textures.size()) &&
+            textures[textureIndex] != 0;
+        shader.setInt(hasFlagName, hasTexture ? 1 : 0);
+        if (hasTexture)
+        {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, textures[textureIndex]);
+        }
+    };
 
     const auto drawPass = [&](bool blendedPass) {
         for (const Mesh& mesh : meshes)
@@ -417,17 +536,20 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
                 glEnable(GL_CULL_FACE);
 
             shader.setVec4("uBaseColorFactor", material.baseColor);
+            shader.setVec3("uEmissiveFactor", material.emissiveFactor);
+            shader.setFloat("uMetallicFactor", material.metallicFactor);
+            shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+            shader.setFloat("uNormalScale", material.normalScale);
+            shader.setFloat("uOcclusionStrength", material.occlusionStrength);
+            shader.setFloat("uClearcoatFactor", material.clearcoatFactor);
+            shader.setFloat("uClearcoatRoughnessFactor", material.clearcoatRoughnessFactor);
+            shader.setInt("uIsBlended", material.blended ? 1 : 0);
 
-            const bool hasTexture = material.textureIndex >= 0 &&
-                material.textureIndex < static_cast<int>(textures.size()) &&
-                textures[material.textureIndex] != 0;
-            shader.setInt("uHasTexture", hasTexture ? 1 : 0);
-
-            if (hasTexture)
-            {
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, textures[material.textureIndex]);
-            }
+            bindMaterialTexture(material.baseColorTexture, 0, "uHasBaseColorTexture");
+            bindMaterialTexture(material.metallicRoughnessTexture, 1, "uHasMetallicRoughnessTexture");
+            bindMaterialTexture(material.normalTexture, 2, "uHasNormalTexture");
+            bindMaterialTexture(material.occlusionTexture, 3, "uHasOcclusionTexture");
+            bindMaterialTexture(material.emissiveTexture, 4, "uHasEmissiveTexture");
 
             glBindVertexArray(mesh.vertexArray);
             glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
@@ -443,6 +565,7 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 
+    glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
     glEnable(GL_CULL_FACE);
 }

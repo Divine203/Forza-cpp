@@ -95,7 +95,7 @@ void run(GLFWwindow* window)
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
-    Skybox skybox(sunDirection);
+    Skybox skybox(sunDirection, OPENROAD_SHADER_DIR);
 
     bool escapeWasPressed = false;
     bool mouseButtonWasPressed = false;
@@ -197,6 +197,15 @@ void run(GLFWwindow* window)
             modelShader.setVec3("uSunDirection", sunDirection);
             modelShader.setVec3("uCameraPosition", camera.getPosition());
             modelShader.setVec3("uFogColor", fogColor);
+            modelShader.setInt("uIrradianceMap", 5);
+            modelShader.setInt("uPrefilterMap", 6);
+            modelShader.setInt("uBrdfLut", 7);
+            glActiveTexture(GL_TEXTURE5);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.irradianceTexture());
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.prefilterTexture());
+            glActiveTexture(GL_TEXTURE7);
+            glBindTexture(GL_TEXTURE_2D, skybox.brdfLutTexture());
             car.draw(modelShader);
 
             skyboxShader.use();

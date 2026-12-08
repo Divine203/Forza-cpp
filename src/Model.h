@@ -24,6 +24,7 @@ private:
         glm::vec3 position;
         glm::vec3 normal;
         glm::vec2 textureCoordinates;
+        glm::vec4 tangent;
     };
 
     struct Mesh
@@ -38,7 +39,18 @@ private:
     struct Material
     {
         glm::vec4 baseColor = glm::vec4(1.0f);
-        int textureIndex = -1;
+        glm::vec3 emissiveFactor = glm::vec3(0.0f);
+        float metallicFactor = 1.0f;
+        float roughnessFactor = 1.0f;
+        float normalScale = 1.0f;
+        float occlusionStrength = 1.0f;
+        float clearcoatFactor = 0.0f;
+        float clearcoatRoughnessFactor = 0.0f;
+        int baseColorTexture = -1;
+        int metallicRoughnessTexture = -1;
+        int normalTexture = -1;
+        int occlusionTexture = -1;
+        int emissiveTexture = -1;
         bool doubleSided = false;
         bool blended = false;
     };
