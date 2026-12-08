@@ -27,7 +27,29 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(glm fastnoiselite)
+set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
+set(TINYGLTF_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    tinygltf
+    GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
+    GIT_TAG v2.9.7
+    GIT_SHALLOW TRUE
+)
+
+set(DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
+set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    jolt
+    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG v5.4.0
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR Build
+)
+
+FetchContent_MakeAvailable(glm fastnoiselite tinygltf jolt)
 
 add_library(fast_noise_lite INTERFACE)
 target_include_directories(
@@ -39,9 +61,16 @@ add_executable(
     openroad
     main.cpp
     src/Camera.cpp
+    src/Car.cpp
+    src/Model.cpp
+    src/PhysicsWorld.cpp
+    src/Road.cpp
+    src/RoadPath.cpp
     src/Shader.cpp
     src/Skybox.cpp
     src/Terrain.cpp
+    src/TerrainChunk.cpp
+    src/TerrainGenerator.cpp
 )
 
 target_include_directories(openroad PRIVATE src)
@@ -49,6 +78,7 @@ target_compile_definitions(
     openroad PRIVATE
     GLFW_INCLUDE_NONE
     OPENROAD_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+    OPENROAD_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 
 target_link_libraries(
@@ -58,6 +88,8 @@ target_link_libraries(
     OpenGL::GL
     glm::glm
     fast_noise_lite
+    tinygltf
+    Jolt
 )
 
 if(MSVC)

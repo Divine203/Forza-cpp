@@ -16,7 +16,7 @@ pacman -S --needed git \
   mingw-w64-ucrt-x86_64-glfw
 ```
 
-GLM and FastNoiseLite do not need separate packages. CMake downloads them into the project's `build` directory during the first configuration.
+GLM, FastNoiseLite, tinygltf, and Jolt Physics do not need separate packages. CMake downloads them into the project's `build` directory during the first configuration.
 
 ## Build and run
 

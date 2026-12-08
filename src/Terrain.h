@@ -1,30 +1,38 @@
 #pragma once
 
-#include <FastNoiseLite.h>
+#include "TerrainGenerator.h"
+
+#include <glm/glm.hpp>
+
+#include <map>
+#include <memory>
+#include <utility>
+
+class PhysicsWorld;
+class Shader;
+class TerrainChunk;
 
 class Terrain
 {
 public:
-    explicit Terrain(unsigned int seed = 1337);
+    explicit Terrain(PhysicsWorld& physicsWorld, unsigned int seed = 1337);
     ~Terrain();
 
     Terrain(const Terrain&) = delete;
     Terrain& operator=(const Terrain&) = delete;
 
+    void update(const glm::vec3& cameraPosition);
     float heightAt(float x, float z) const;
-    void draw() const;
+    void draw(const Shader& shader) const;
 
 private:
-    void createMesh();
+    PhysicsWorld& physicsWorld;
+    TerrainGenerator generator;
+    std::map<std::pair<int, int>, std::unique_ptr<TerrainChunk>> chunks;
 
-    FastNoiseLite hillNoise;
-    FastNoiseLite mountainNoise;
+    int centerChunkX = 0;
+    int centerChunkZ = 0;
+    bool hasCenterChunk = false;
 
-    unsigned int vertexArray = 0;
-    unsigned int vertexBuffer = 0;
-    unsigned int indexBuffer = 0;
-    int indexCount = 0;
-
-    static constexpr int segmentCount = 256;
-    static constexpr float worldSize = 500.0f;
+    static constexpr int viewDistance = 4;
 };

@@ -1,124 +1,66 @@
 #include "Terrain.h"
 
-#include <GL/glew.h>
-#include <glm/glm.hpp>
+#include "Shader.h"
+#include "TerrainChunk.h"
 
-#include <cstddef>
-#include <vector>
+#include <cmath>
 
-Terrain::Terrain(unsigned int seed)
+Terrain::Terrain(PhysicsWorld& physics, unsigned int seed)
+    : physicsWorld(physics), generator(seed)
 {
-    hillNoise.SetSeed(static_cast<int>(seed));
-    hillNoise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-    hillNoise.SetFrequency(0.008f);
-    hillNoise.SetFractalType(FastNoiseLite::FractalType_FBm);
-    hillNoise.SetFractalOctaves(4);
-
-    mountainNoise.SetSeed(static_cast<int>(seed + 1));
-    mountainNoise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-    mountainNoise.SetFrequency(0.0035f);
-    mountainNoise.SetFractalType(FastNoiseLite::FractalType_FBm);
-    mountainNoise.SetFractalOctaves(5);
-
-    createMesh();
 }
 
-Terrain::~Terrain()
+Terrain::~Terrain() = default;
+
+void Terrain::update(const glm::vec3& cameraPosition)
 {
-    glDeleteVertexArrays(1, &vertexArray);
-    glDeleteBuffers(1, &vertexBuffer);
-    glDeleteBuffers(1, &indexBuffer);
+    const int cameraChunkX = static_cast<int>(std::floor(cameraPosition.x / TerrainChunk::size));
+    const int cameraChunkZ = static_cast<int>(std::floor(cameraPosition.z / TerrainChunk::size));
+
+    if (hasCenterChunk && cameraChunkX == centerChunkX && cameraChunkZ == centerChunkZ)
+        return;
+
+    centerChunkX = cameraChunkX;
+    centerChunkZ = cameraChunkZ;
+    hasCenterChunk = true;
+
+    for (auto iterator = chunks.begin(); iterator != chunks.end();)
+    {
+        const auto& [x, z] = iterator->first;
+        const bool outsideView =
+            x < centerChunkX - viewDistance || x > centerChunkX + viewDistance ||
+            z < centerChunkZ - viewDistance || z > centerChunkZ + viewDistance;
+
+        if (outsideView)
+            iterator = chunks.erase(iterator);
+        else
+            ++iterator;
+    }
+
+    for (int z = centerChunkZ - viewDistance; z <= centerChunkZ + viewDistance; ++z)
+    {
+        for (int x = centerChunkX - viewDistance; x <= centerChunkX + viewDistance; ++x)
+        {
+            const auto key = std::make_pair(x, z);
+            if (chunks.find(key) == chunks.end())
+                chunks.emplace(key, std::make_unique<TerrainChunk>(x, z, generator, physicsWorld));
+        }
+    }
 }
 
 float Terrain::heightAt(float x, float z) const
 {
-    const float hills = hillNoise.GetNoise(x, z) * 9.0f;
-    const float mountainValue = mountainNoise.GetNoise(x, z) * 0.5f + 0.5f;
-    const float mountainMask = glm::smoothstep(0.42f, 0.82f, mountainValue);
-    const float mountains = mountainMask * 52.0f;
-
-    return hills + mountains;
+    return generator.heightAt(x, z);
 }
 
-void Terrain::draw() const
+void Terrain::draw(const Shader& shader) const
 {
-    glBindVertexArray(vertexArray);
-    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
-    glBindVertexArray(0);
-}
+    shader.setInt("uUseSurfaceColor", 0);
+    for (const auto& [coordinates, chunk] : chunks)
+        chunk->draw();
 
-void Terrain::createMesh()
-{
-    struct Vertex
-    {
-        glm::vec3 position;
-        glm::vec3 normal;
-    };
-
-    constexpr int verticesPerRow = segmentCount + 1;
-    constexpr float cellSize = worldSize / segmentCount;
-    constexpr float halfSize = worldSize * 0.5f;
-
-    std::vector<Vertex> vertices;
-    vertices.reserve(verticesPerRow * verticesPerRow);
-
-    for (int row = 0; row < verticesPerRow; ++row)
-    {
-        for (int column = 0; column < verticesPerRow; ++column)
-        {
-            const float x = -halfSize + column * cellSize;
-            const float z = -halfSize + row * cellSize;
-            const float y = heightAt(x, z);
-
-            const float leftHeight = heightAt(x - cellSize, z);
-            const float rightHeight = heightAt(x + cellSize, z);
-            const float lowerHeight = heightAt(x, z - cellSize);
-            const float higherHeight = heightAt(x, z + cellSize);
-            const glm::vec3 normal = glm::normalize(glm::vec3(
-                leftHeight - rightHeight,
-                2.0f * cellSize,
-                lowerHeight - higherHeight));
-
-            vertices.push_back({glm::vec3(x, y, z), normal});
-        }
-    }
-
-    std::vector<unsigned int> indices;
-    indices.reserve(segmentCount * segmentCount * 6);
-
-    for (int row = 0; row < segmentCount; ++row)
-    {
-        for (int column = 0; column < segmentCount; ++column)
-        {
-            const unsigned int topLeft = row * verticesPerRow + column;
-            const unsigned int bottomLeft = topLeft + verticesPerRow;
-
-            indices.insert(indices.end(), {
-                topLeft, bottomLeft, topLeft + 1,
-                topLeft + 1, bottomLeft, bottomLeft + 1
-            });
-        }
-    }
-
-    indexCount = static_cast<int>(indices.size());
-
-    glGenVertexArrays(1, &vertexArray);
-    glGenBuffers(1, &vertexBuffer);
-    glGenBuffers(1, &indexBuffer);
-
-    glBindVertexArray(vertexArray);
-
-    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, position)));
-    glEnableVertexAttribArray(0);
-
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, normal)));
-    glEnableVertexAttribArray(1);
-
-    glBindVertexArray(0);
+    shader.setInt("uUseSurfaceColor", 1);
+    shader.setVec3("uSurfaceColor", glm::vec3(0.10f, 0.11f, 0.12f));
+    for (const auto& [coordinates, chunk] : chunks)
+        chunk->drawRoad();
 }

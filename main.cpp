@@ -5,6 +5,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "Camera.h"
+#include "Car.h"
+#include "PhysicsWorld.h"
 #include "Shader.h"
 #include "Skybox.h"
 #include "Terrain.h"
@@ -22,6 +24,11 @@ constexpr int initialWindowHeight = 720;
 std::string shaderPath(const std::string& fileName)
 {
     return std::string(OPENROAD_SHADER_DIR) + "/" + fileName;
+}
+
+std::string assetPath(const std::string& fileName)
+{
+    return std::string(OPENROAD_ASSET_DIR) + "/" + fileName;
 }
 
 void framebufferSizeChanged(GLFWwindow*, int width, int height)
@@ -82,26 +89,35 @@ void run(GLFWwindow* window)
 
     Shader terrainShader(shaderPath("terrain.vert"), shaderPath("terrain.frag"));
     Shader skyboxShader(shaderPath("skybox.vert"), shaderPath("skybox.frag"));
-    Terrain terrain;
+    Shader modelShader(shaderPath("model.vert"), shaderPath("model.frag"));
+    PhysicsWorld physics;
+    Terrain terrain(physics);
+    Car car(assetPath("black-lambo.glb"), terrain, physics);
     Skybox skybox(sunDirection);
 
     bool escapeWasPressed = false;
     bool mouseButtonWasPressed = false;
+    bool cameraKeyWasPressed = false;
+    bool resetKeyWasPressed = false;
     bool mouseCaptured = true;
-    float previousTime = static_cast<float>(glfwGetTime());
+    bool broadPhaseOptimized = false;
+    double previousTime = glfwGetTime();
 
-    std::cout << "Controls:\n"
-              << "  WASD          Move\n"
-              << "  Mouse         Look around\n"
-              << "  Space/Ctrl    Move up/down\n"
-              << "  Shift         Move faster\n"
+    std::cout << "Driving controls:\n"
+              << "  W/S           Accelerate / brake and reverse\n"
+              << "  A/D           Steer\n"
+              << "  Space         Handbrake / drift\n"
+              << "  Mouse         Orbit the follow camera\n"
+              << "  R             Reset the car\n"
+              << "  C             Toggle follow / free camera\n"
               << "  Esc           Release mouse\n"
-              << "  Left click    Capture mouse again\n";
+              << "  Left click    Capture mouse again\n"
+              << "Free camera: WASD, Space/Ctrl, Shift for speed\n";
 
     while (!glfwWindowShouldClose(window))
     {
-        const float currentTime = static_cast<float>(glfwGetTime());
-        const float deltaTime = std::min(currentTime - previousTime, 0.35f);
+        const double currentTime = glfwGetTime();
+        const float deltaTime = static_cast<float>(std::min(currentTime - previousTime, 0.35));
         previousTime = currentTime;
 
         glfwPollEvents();
@@ -118,14 +134,46 @@ void run(GLFWwindow* window)
             setMouseCapture(window, camera, true);
         }
 
-        camera.processKeyboard(window, deltaTime);
+        if (keyPressedOnce(window, GLFW_KEY_C, cameraKeyWasPressed))
+            camera.toggleMode();
+
+        if (keyPressedOnce(window, GLFW_KEY_R, resetKeyWasPressed))
+            car.reset(terrain);
+
+        if (camera.isFreeMode())
+        {
+            car.clearInput();
+            camera.processKeyboard(window, deltaTime);
+            terrain.update(camera.getPosition());
+        }
+        else
+        {
+            car.processInput(window, deltaTime);
+            terrain.update(car.getPosition());
+        }
+
+        if (!broadPhaseOptimized)
+        {
+            physics.optimizeBroadPhase();
+            broadPhaseOptimized = true;
+        }
+        physics.update(deltaTime);
+        car.updateFromPhysics(deltaTime, physics.interpolationAlpha());
+
+        if (camera.isFreeMode())
+            terrain.update(camera.getPosition());
+        else
+        {
+            terrain.update(car.getPosition());
+            camera.updateFollow(car.getPosition(), car.getForward(), deltaTime, car.getSpeed());
+        }
 
         glClearColor(fogColor.r, fogColor.g, fogColor.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glfwGetFramebufferSize(window, &width, &height);
         const float aspectRatio = static_cast<float>(width) / std::max(height, 1);
-        const glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspectRatio, 0.1f, 1500.0f);
+        const glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspectRatio, 0.1f, 3000.0f);
         const glm::mat4 view = camera.viewMatrix();
 
         terrainShader.use();
@@ -134,7 +182,15 @@ void run(GLFWwindow* window)
         terrainShader.setVec3("uSunDirection", sunDirection);
         terrainShader.setVec3("uCameraPosition", camera.getPosition());
         terrainShader.setVec3("uFogColor", fogColor);
-        terrain.draw();
+        terrain.draw(terrainShader);
+
+        modelShader.use();
+        modelShader.setMat4("uView", view);
+        modelShader.setMat4("uProjection", projection);
+        modelShader.setVec3("uSunDirection", sunDirection);
+        modelShader.setVec3("uCameraPosition", camera.getPosition());
+        modelShader.setVec3("uFogColor", fogColor);
+        car.draw(modelShader);
 
         skyboxShader.use();
         const glm::mat4 skyboxView = glm::mat4(glm::mat3(view));
@@ -164,7 +220,7 @@ int main()
     GLFWwindow* window = glfwCreateWindow(
         initialWindowWidth,
         initialWindowHeight,
-        "OpenRoad - Base Environment",
+        "OpenRoad - Vehicle Physics",
         nullptr,
         nullptr);
 
