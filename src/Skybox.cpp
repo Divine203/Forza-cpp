@@ -98,14 +98,14 @@ void Skybox::createCubeMesh()
 void Skybox::createDaytimeTexture(const glm::vec3& sunDirection)
 {
     constexpr int resolution = 256;
-    const glm::vec3 horizonColor(0.72f, 0.86f, 0.96f);
-    const glm::vec3 zenithColor(0.16f, 0.42f, 0.78f);
-    const glm::vec3 lowerSkyColor(0.55f, 0.67f, 0.75f);
+    const glm::vec3 horizonColor = glm::pow(glm::vec3(0.72f, 0.86f, 0.96f), glm::vec3(2.2f));
+    const glm::vec3 zenithColor = glm::pow(glm::vec3(0.16f, 0.42f, 0.78f), glm::vec3(2.2f));
+    const glm::vec3 lowerSkyColor = glm::pow(glm::vec3(0.55f, 0.67f, 0.75f), glm::vec3(2.2f));
 
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
 
-    std::vector<unsigned char> pixels(resolution * resolution * 3);
+    std::vector<float> pixels(resolution * resolution * 3);
 
     for (int face = 0; face < 6; ++face)
     {
@@ -127,27 +127,27 @@ void Skybox::createDaytimeTexture(const glm::vec3& sunDirection)
                 }
 
                 const float sunAmount = glm::max(glm::dot(direction, sunDirection), 0.0f);
-                const float sunGlow = std::pow(sunAmount, 64.0f) * 0.25f;
-                const float sunDisc = glm::smoothstep(0.9995f, 0.9998f, sunAmount);
-                color += glm::vec3(1.0f, 0.88f, 0.60f) * (sunGlow + sunDisc);
-                color = glm::clamp(color, 0.0f, 1.0f);
+                const float sunGlow = std::pow(sunAmount, 48.0f) * 1.4f;
+                const float sunCoreGlow = std::pow(sunAmount, 512.0f) * 4.5f;
+                const float sunDisc = glm::smoothstep(0.9994f, 0.9998f, sunAmount) * 14.0f;
+                color += glm::vec3(1.0f, 0.86f, 0.62f) * (sunGlow + sunCoreGlow + sunDisc);
 
                 const int pixelIndex = (y * resolution + x) * 3;
-                pixels[pixelIndex] = static_cast<unsigned char>(color.r * 255.0f);
-                pixels[pixelIndex + 1] = static_cast<unsigned char>(color.g * 255.0f);
-                pixels[pixelIndex + 2] = static_cast<unsigned char>(color.b * 255.0f);
+                pixels[pixelIndex] = color.r;
+                pixels[pixelIndex + 1] = color.g;
+                pixels[pixelIndex + 2] = color.b;
             }
         }
 
         glTexImage2D(
             GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
             0,
-            GL_RGB,
+            GL_RGB16F,
             resolution,
             resolution,
             0,
             GL_RGB,
-            GL_UNSIGNED_BYTE,
+            GL_FLOAT,
             pixels.data());
     }
 

@@ -196,17 +196,34 @@ void Model::load(const std::string& path)
         glGenTextures(1, &textures[index]);
         glBindTexture(GL_TEXTURE_2D, textures[index]);
 
-        const GLenum format = image.component == 4 ? GL_RGBA : GL_RGB;
+        std::vector<unsigned char> rgbaPixels;
+        const unsigned char* uploadData = image.image.data();
+        if (image.component == 3)
+        {
+            const size_t pixelCount = static_cast<size_t>(image.width) * static_cast<size_t>(image.height);
+            rgbaPixels.resize(pixelCount * 4);
+            for (size_t pixel = 0; pixel < pixelCount; ++pixel)
+            {
+                rgbaPixels[pixel * 4 + 0] = uploadData[pixel * 3 + 0];
+                rgbaPixels[pixel * 4 + 1] = uploadData[pixel * 3 + 1];
+                rgbaPixels[pixel * 4 + 2] = uploadData[pixel * 3 + 2];
+                rgbaPixels[pixel * 4 + 3] = 255;
+            }
+            uploadData = rgbaPixels.data();
+        }
+
+        const GLenum format = (image.component == 4 || image.component == 3) ? GL_RGBA : GL_RED;
+        const GLenum internalFormat = (image.component == 4 || image.component == 3) ? GL_SRGB8_ALPHA8 : GL_R8;
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
-            format,
+            internalFormat,
             image.width,
             image.height,
             0,
             format,
             GL_UNSIGNED_BYTE,
-            image.image.data());
+            uploadData);
         glGenerateMipmap(GL_TEXTURE_2D);
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);

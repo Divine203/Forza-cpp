@@ -64,6 +64,7 @@ add_executable(
     src/Car.cpp
     src/Model.cpp
     src/PhysicsWorld.cpp
+    src/PostProcessor.cpp
     src/Road.cpp
     src/RoadPath.cpp
     src/Shader.cpp

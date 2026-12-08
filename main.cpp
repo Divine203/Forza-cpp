@@ -7,6 +7,7 @@
 #include "Camera.h"
 #include "Car.h"
 #include "PhysicsWorld.h"
+#include "PostProcessor.h"
 #include "Shader.h"
 #include "Skybox.h"
 #include "Terrain.h"
@@ -90,6 +91,7 @@ void run(GLFWwindow* window)
     Shader terrainShader(shaderPath("terrain.vert"), shaderPath("terrain.frag"));
     Shader skyboxShader(shaderPath("skybox.vert"), shaderPath("skybox.frag"));
     Shader modelShader(shaderPath("model.vert"), shaderPath("model.frag"));
+    PostProcessor postProcessor(OPENROAD_SHADER_DIR);
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
@@ -168,36 +170,44 @@ void run(GLFWwindow* window)
             camera.updateFollow(car.getPosition(), car.getForward(), deltaTime, car.getSpeed());
         }
 
-        glClearColor(fogColor.r, fogColor.g, fogColor.b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
         glfwGetFramebufferSize(window, &width, &height);
-        const float aspectRatio = static_cast<float>(width) / std::max(height, 1);
-        const glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspectRatio, 0.1f, 3000.0f);
-        const glm::mat4 view = camera.viewMatrix();
+        if (width > 0 && height > 0)
+        {
+            postProcessor.beginScene(width, height);
 
-        terrainShader.use();
-        terrainShader.setMat4("uView", view);
-        terrainShader.setMat4("uProjection", projection);
-        terrainShader.setVec3("uSunDirection", sunDirection);
-        terrainShader.setVec3("uCameraPosition", camera.getPosition());
-        terrainShader.setVec3("uFogColor", fogColor);
-        terrain.draw(terrainShader);
+            const glm::vec3 clearColor = glm::pow(fogColor, glm::vec3(2.2f));
+            glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        modelShader.use();
-        modelShader.setMat4("uView", view);
-        modelShader.setMat4("uProjection", projection);
-        modelShader.setVec3("uSunDirection", sunDirection);
-        modelShader.setVec3("uCameraPosition", camera.getPosition());
-        modelShader.setVec3("uFogColor", fogColor);
-        car.draw(modelShader);
+            const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
+            const glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspectRatio, 0.1f, 3000.0f);
+            const glm::mat4 view = camera.viewMatrix();
 
-        skyboxShader.use();
-        const glm::mat4 skyboxView = glm::mat4(glm::mat3(view));
-        skyboxShader.setMat4("uView", skyboxView);
-        skyboxShader.setMat4("uProjection", projection);
-        skyboxShader.setInt("uSkybox", 0);
-        skybox.draw();
+            terrainShader.use();
+            terrainShader.setMat4("uView", view);
+            terrainShader.setMat4("uProjection", projection);
+            terrainShader.setVec3("uSunDirection", sunDirection);
+            terrainShader.setVec3("uCameraPosition", camera.getPosition());
+            terrainShader.setVec3("uFogColor", fogColor);
+            terrain.draw(terrainShader);
+
+            modelShader.use();
+            modelShader.setMat4("uView", view);
+            modelShader.setMat4("uProjection", projection);
+            modelShader.setVec3("uSunDirection", sunDirection);
+            modelShader.setVec3("uCameraPosition", camera.getPosition());
+            modelShader.setVec3("uFogColor", fogColor);
+            car.draw(modelShader);
+
+            skyboxShader.use();
+            const glm::mat4 skyboxView = glm::mat4(glm::mat3(view));
+            skyboxShader.setMat4("uView", skyboxView);
+            skyboxShader.setMat4("uProjection", projection);
+            skyboxShader.setInt("uSkybox", 0);
+            skybox.draw();
+
+            postProcessor.endSceneAndPresent(width, height);
+        }
 
         glfwSwapBuffers(window);
     }

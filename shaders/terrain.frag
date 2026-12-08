@@ -33,12 +33,20 @@ void main()
     if (uUseSurfaceColor)
         groundColor = uSurfaceColor;
 
+    vec3 linearAlbedo = pow(max(groundColor, vec3(0.0)), vec3(2.2));
+    vec3 linearFogColor = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
+
     float diffuse = max(dot(normal, normalize(uSunDirection)), 0.0);
-    vec3 litColor = groundColor * (0.55 + diffuse * 0.45);
+    vec3 skyAmbient = pow(vec3(0.45, 0.65, 0.92), vec3(2.2)) * 0.85;
+    vec3 groundAmbient = pow(vec3(0.28, 0.26, 0.22), vec3(2.2)) * 0.55;
+    vec3 ambient = mix(groundAmbient, skyAmbient, normal.y * 0.5 + 0.5);
+    vec3 sunLight = vec3(2.4, 2.3, 2.1) * diffuse;
+
+    vec3 litColor = linearAlbedo * (ambient + sunLight);
 
     float cameraDistance = length(uCameraPosition - vWorldPosition);
     float fogAmount = 1.0 - exp(-pow(cameraDistance * 0.0025, 2.0));
     fogAmount = clamp(fogAmount, 0.0, 1.0);
 
-    fragmentColor = vec4(mix(litColor, uFogColor, fogAmount), 1.0);
+    fragmentColor = vec4(mix(litColor, linearFogColor, fogAmount), 1.0);
 }
