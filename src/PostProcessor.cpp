@@ -46,7 +46,7 @@ void PostProcessor::beginScene(int width, int height)
     glEnable(GL_MULTISAMPLE);
 }
 
-void PostProcessor::endSceneAndPresent(int width, int height)
+void PostProcessor::endSceneAndPresent(int width, int height, float speedFactor)
 {
     if (width <= 0 || height <= 0 || msaaFbo == 0)
         return;
@@ -126,6 +126,7 @@ void PostProcessor::endSceneAndPresent(int width, int height)
     compositeShader.setInt("uBloomBuffer", 1);
     compositeShader.setFloat("uExposure", 1.05f);
     compositeShader.setFloat("uBloomStrength", 0.035f);
+    compositeShader.setFloat("uSpeedFactor", std::clamp(speedFactor, 0.0f, 1.0f));
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, hdrColorTexture);

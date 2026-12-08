@@ -12,6 +12,7 @@
 #include "ShadowMap.h"
 #include "Skybox.h"
 #include "Terrain.h"
+#include "WorldProps.h"
 
 #include <algorithm>
 #include <array>
@@ -121,6 +122,7 @@ void run(GLFWwindow* window)
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
+    WorldProps worldProps(OPENROAD_ASSET_DIR);
     Skybox skybox(atmospherePresets[atmosphereIndex], OPENROAD_SHADER_DIR);
 
     bool escapeWasPressed = false;
@@ -129,7 +131,8 @@ void run(GLFWwindow* window)
     bool resetKeyWasPressed = false;
     bool timeKeyWasPressed = false;
     bool mouseCaptured = true;
-    bool broadPhaseOptimized = false;
+    bool terrainChanged = false;
+    float smoothedSpeedFactor = 0.0f;
     double previousTime = glfwGetTime();
 
     std::cout << "Driving controls:\n"
@@ -181,38 +184,49 @@ void run(GLFWwindow* window)
         {
             car.clearInput();
             camera.processKeyboard(window, deltaTime);
-            terrain.update(camera.getPosition());
+            terrainChanged |= terrain.update(camera.getPosition());
         }
         else
         {
             car.processInput(window, deltaTime);
-            terrain.update(car.getPosition());
+            terrainChanged |= terrain.update(car.getPosition());
         }
 
-        if (!broadPhaseOptimized)
+        if (terrainChanged)
         {
             physics.optimizeBroadPhase();
-            broadPhaseOptimized = true;
+            terrainChanged = false;
         }
         physics.update(deltaTime);
         car.updateFromPhysics(deltaTime, physics.interpolationAlpha());
 
         if (camera.isFreeMode())
-            terrain.update(camera.getPosition());
+        {
+            terrainChanged |= terrain.update(camera.getPosition());
+            worldProps.update(camera.getPosition(), terrain);
+        }
         else
         {
-            terrain.update(car.getPosition());
+            terrainChanged |= terrain.update(car.getPosition());
+            worldProps.update(car.getPosition(), terrain);
             camera.updateFollow(car.getPosition(), car.getForward(), deltaTime, car.getSpeed());
         }
+
+        const float targetSpeedFactor = camera.isFreeMode()
+            ? 0.0f
+            : std::clamp((car.getSpeed() - 30.0f) / 85.0f, 0.0f, 1.0f);
+        const float speedBlend = 1.0f - std::exp(-6.0f * std::min(deltaTime, 0.05f));
+        smoothedSpeedFactor = glm::mix(smoothedSpeedFactor, targetSpeedFactor, speedBlend);
 
         glfwGetFramebufferSize(window, &width, &height);
         if (width > 0 && height > 0)
         {
             const Atmosphere& atmosphere = atmospherePresets[atmosphereIndex];
             const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
-            constexpr float fovRadians = glm::radians(60.0f);
+            const float fovRadians = glm::radians(60.0f + smoothedSpeedFactor * 13.0f);
             const glm::mat4 projection = glm::perspective(fovRadians, aspectRatio, 0.1f, 3000.0f);
             const glm::mat4 view = camera.viewMatrix();
+            const glm::mat4 viewProjection = projection * view;
 
             shadowMap.update(view, fovRadians, aspectRatio, atmosphere.sunDirection);
             for (int cascade = 0; cascade < ShadowMap::cascadeCount; ++cascade)
@@ -220,6 +234,10 @@ void run(GLFWwindow* window)
                 shadowMap.beginCascade(cascade);
                 terrain.drawShadow(shadowMap.depthShader());
                 car.drawShadow(shadowMap.depthShader());
+                if (cascade == 0)
+                    worldProps.drawShadow(shadowMap.depthShader(), camera.getPosition(), 40.0f);
+                else if (cascade == 1)
+                    worldProps.drawShadow(shadowMap.depthShader(), camera.getPosition(), 115.0f);
             }
             shadowMap.end();
 
@@ -263,13 +281,14 @@ void run(GLFWwindow* window)
             terrainShader.setVec3("uCarPosition", car.getPosition());
             terrainShader.setVec3("uCarForward", car.getForward());
             bindEnvironmentUniforms(terrainShader);
-            terrain.draw(terrainShader);
+            terrain.draw(terrainShader, viewProjection);
 
             modelShader.use();
             modelShader.setMat4("uView", view);
             modelShader.setMat4("uProjection", projection);
             bindEnvironmentUniforms(modelShader);
             car.draw(modelShader);
+            worldProps.draw(modelShader, viewProjection, camera.getPosition());
 
             skyboxShader.use();
             const glm::mat4 skyboxView = glm::mat4(glm::mat3(view));
@@ -284,7 +303,7 @@ void run(GLFWwindow* window)
             skyboxShader.setInt("uSkybox", 0);
             skybox.draw();
 
-            postProcessor.endSceneAndPresent(width, height);
+            postProcessor.endSceneAndPresent(width, height, smoothedSpeedFactor);
         }
 
         glfwSwapBuffers(window);

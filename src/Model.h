@@ -10,7 +10,16 @@ class Shader;
 class Model
 {
 public:
-    explicit Model(const std::string& path);
+    enum class Normalization
+    {
+        Vehicle,
+        Prop
+    };
+
+    explicit Model(
+        const std::string& path,
+        Normalization normalization = Normalization::Vehicle,
+        float targetSize = 5.5f);
     ~Model();
 
     Model(const Model&) = delete;
@@ -18,6 +27,10 @@ public:
 
     void draw(const Shader& shader, const glm::mat4& transform) const;
     void drawShadow(const Shader& shader, const glm::mat4& transform) const;
+
+    void uploadInstances(const std::vector<glm::mat4>& transforms);
+    void drawInstanced(const Shader& shader, int instanceCount) const;
+    void drawShadowInstanced(const Shader& shader, int instanceCount) const;
 
 private:
     struct Vertex
@@ -54,11 +67,15 @@ private:
         int emissiveTexture = -1;
         bool doubleSided = false;
         bool blended = false;
+        bool alphaCutout = false;
     };
 
-    void load(const std::string& path);
+    void load(const std::string& path, Normalization normalization, float targetSize);
+    void bindMaterial(const Shader& shader, const Material& material) const;
 
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
     std::vector<unsigned int> textures;
+    unsigned int instanceBuffer = 0;
+    int uploadedInstanceCapacity = 0;
 };

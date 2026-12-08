@@ -27,6 +27,7 @@ uniform int uHasNormalTexture;
 uniform int uHasOcclusionTexture;
 uniform int uHasEmissiveTexture;
 uniform int uIsBlended;
+uniform int uAlphaCutout;
 
 uniform vec4 uBaseColorFactor;
 uniform vec3 uEmissiveFactor;
@@ -154,6 +155,9 @@ void main()
     vec4 baseColor = uBaseColorFactor;
     if (uHasBaseColorTexture != 0)
         baseColor *= texture(uBaseColorTexture, vTextureCoordinates);
+
+    if (uAlphaCutout != 0 && baseColor.a < 0.35)
+        discard;
 
     if (uIsBlended == 0 && baseColor.a < 0.05)
         discard;

@@ -130,9 +130,9 @@ glm::mat4 nodeTransform(const tinygltf::Node& node)
 }
 }
 
-Model::Model(const std::string& path)
+Model::Model(const std::string& path, Normalization normalization, float targetSize)
 {
-    load(path);
+    load(path, normalization, targetSize);
 }
 
 Model::~Model()
@@ -144,11 +144,14 @@ Model::~Model()
         glDeleteBuffers(1, &mesh.indexBuffer);
     }
 
+    if (instanceBuffer != 0)
+        glDeleteBuffers(1, &instanceBuffer);
+
     if (!textures.empty())
         glDeleteTextures(static_cast<int>(textures.size()), textures.data());
 }
 
-void Model::load(const std::string& path)
+void Model::load(const std::string& path, Normalization normalization, float targetSize)
 {
     tinygltf::TinyGLTF loader;
     tinygltf::Model source;
@@ -178,7 +181,16 @@ void Model::load(const std::string& path)
         const tinygltf::Material& sourceMaterial = source.materials[index];
         Material& material = materials[index + 1];
         material.doubleSided = sourceMaterial.doubleSided;
-        material.blended = sourceMaterial.alphaMode == "BLEND";
+        if (normalization == Normalization::Prop)
+        {
+            material.alphaCutout = sourceMaterial.alphaMode == "MASK" || sourceMaterial.alphaMode == "BLEND";
+            material.blended = false;
+        }
+        else
+        {
+            material.alphaCutout = sourceMaterial.alphaMode == "MASK";
+            material.blended = sourceMaterial.alphaMode == "BLEND";
+        }
 
         const auto& color = sourceMaterial.pbrMetallicRoughness.baseColorFactor;
         if (color.size() == 4)
@@ -193,7 +205,7 @@ void Model::load(const std::string& path)
         material.metallicFactor = static_cast<float>(sourceMaterial.pbrMetallicRoughness.metallicFactor);
         material.roughnessFactor = static_cast<float>(sourceMaterial.pbrMetallicRoughness.roughnessFactor);
 
-        if (sourceMaterial.emissiveFactor.size() == 3)
+        if (normalization != Normalization::Prop && sourceMaterial.emissiveFactor.size() == 3)
         {
             material.emissiveFactor = glm::vec3(
                 static_cast<float>(sourceMaterial.emissiveFactor[0]),
@@ -442,16 +454,18 @@ void Model::load(const std::string& path)
     }
 
     const glm::vec3 dimensions = maximum - minimum;
-    const float sourceLength = std::max(dimensions.x, dimensions.z);
-    if (sourceLength <= 0.0f)
+    const float referenceExtent = normalization == Normalization::Prop
+        ? dimensions.y
+        : std::max(dimensions.x, dimensions.z);
+    if (referenceExtent <= 0.0f)
         throw std::runtime_error("The model has invalid dimensions: " + path);
 
-    const float scale = 5.5f / sourceLength;
+    const float scale = targetSize / referenceExtent;
     const glm::vec3 center(
         (minimum.x + maximum.x) * 0.5f,
         minimum.y,
         (minimum.z + maximum.z) * 0.5f);
-    const bool lengthRunsAlongX = dimensions.x > dimensions.z;
+    const bool lengthRunsAlongX = normalization == Normalization::Vehicle && dimensions.x > dimensions.z;
 
     for (RawMesh& mesh : rawMeshes)
     {
@@ -467,8 +481,33 @@ void Model::load(const std::string& path)
         }
     }
 
+    // Batch primitives sharing the same material into a single mesh to minimize draw calls
+    std::vector<RawMesh> batchedMeshes(materials.size());
+    for (size_t i = 0; i < batchedMeshes.size(); ++i)
+        batchedMeshes[i].materialIndex = static_cast<int>(i);
+
     for (const RawMesh& rawMesh : rawMeshes)
     {
+        RawMesh& target = batchedMeshes[rawMesh.materialIndex];
+        const unsigned int vertexOffset = static_cast<unsigned int>(target.vertices.size());
+        target.vertices.insert(target.vertices.end(), rawMesh.vertices.begin(), rawMesh.vertices.end());
+        target.indices.reserve(target.indices.size() + rawMesh.indices.size());
+        for (unsigned int idx : rawMesh.indices)
+            target.indices.push_back(vertexOffset + idx);
+    }
+
+    if (normalization == Normalization::Prop)
+    {
+        glGenBuffers(1, &instanceBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(glm::mat4), nullptr, GL_DYNAMIC_DRAW);
+    }
+
+    for (const RawMesh& rawMesh : batchedMeshes)
+    {
+        if (rawMesh.indices.empty())
+            continue;
+
         Mesh mesh;
         mesh.indexCount = static_cast<int>(rawMesh.indices.size());
         mesh.materialIndex = rawMesh.materialIndex;
@@ -494,23 +533,35 @@ void Model::load(const std::string& path)
         glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, tangent)));
         glEnableVertexAttribArray(3);
 
+        if (instanceBuffer != 0)
+        {
+            glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+            for (int col = 0; col < 4; ++col)
+            {
+                const unsigned int location = 4 + col;
+                glEnableVertexAttribArray(location);
+                glVertexAttribPointer(
+                    location,
+                    4,
+                    GL_FLOAT,
+                    GL_FALSE,
+                    sizeof(glm::mat4),
+                    reinterpret_cast<void*>(static_cast<size_t>(col) * sizeof(glm::vec4)));
+                glVertexAttribDivisor(location, 1);
+            }
+        }
+
         meshes.push_back(mesh);
     }
 
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
     std::cout << "Loaded " << path << ": " << meshes.size() << " meshes, "
               << textures.size() << " textures\n";
 }
 
-void Model::draw(const Shader& shader, const glm::mat4& transform) const
+void Model::bindMaterial(const Shader& shader, const Material& material) const
 {
-    shader.setMat4("uModel", transform);
-    shader.setInt("uBaseColorTexture", 0);
-    shader.setInt("uMetallicRoughnessTexture", 1);
-    shader.setInt("uNormalTexture", 2);
-    shader.setInt("uOcclusionTexture", 3);
-    shader.setInt("uEmissiveTexture", 4);
-
     auto bindMaterialTexture = [&](int textureIndex, int unit, const char* hasFlagName) {
         const bool hasTexture = textureIndex >= 0 &&
             textureIndex < static_cast<int>(textures.size()) &&
@@ -523,6 +574,39 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
         }
     };
 
+    if (material.doubleSided)
+        glDisable(GL_CULL_FACE);
+    else
+        glEnable(GL_CULL_FACE);
+
+    shader.setVec4("uBaseColorFactor", material.baseColor);
+    shader.setVec3("uEmissiveFactor", material.emissiveFactor);
+    shader.setFloat("uMetallicFactor", material.metallicFactor);
+    shader.setFloat("uRoughnessFactor", material.roughnessFactor);
+    shader.setFloat("uNormalScale", material.normalScale);
+    shader.setFloat("uOcclusionStrength", material.occlusionStrength);
+    shader.setFloat("uClearcoatFactor", material.clearcoatFactor);
+    shader.setFloat("uClearcoatRoughnessFactor", material.clearcoatRoughnessFactor);
+    shader.setInt("uIsBlended", material.blended ? 1 : 0);
+    shader.setInt("uAlphaCutout", material.alphaCutout ? 1 : 0);
+
+    bindMaterialTexture(material.baseColorTexture, 0, "uHasBaseColorTexture");
+    bindMaterialTexture(material.metallicRoughnessTexture, 1, "uHasMetallicRoughnessTexture");
+    bindMaterialTexture(material.normalTexture, 2, "uHasNormalTexture");
+    bindMaterialTexture(material.occlusionTexture, 3, "uHasOcclusionTexture");
+    bindMaterialTexture(material.emissiveTexture, 4, "uHasEmissiveTexture");
+}
+
+void Model::draw(const Shader& shader, const glm::mat4& transform) const
+{
+    shader.setInt("uUseInstancing", 0);
+    shader.setMat4("uModel", transform);
+    shader.setInt("uBaseColorTexture", 0);
+    shader.setInt("uMetallicRoughnessTexture", 1);
+    shader.setInt("uNormalTexture", 2);
+    shader.setInt("uOcclusionTexture", 3);
+    shader.setInt("uEmissiveTexture", 4);
+
     const auto drawPass = [&](bool blendedPass) {
         for (const Mesh& mesh : meshes)
         {
@@ -530,27 +614,7 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
             if (material.blended != blendedPass)
                 continue;
 
-            if (material.doubleSided)
-                glDisable(GL_CULL_FACE);
-            else
-                glEnable(GL_CULL_FACE);
-
-            shader.setVec4("uBaseColorFactor", material.baseColor);
-            shader.setVec3("uEmissiveFactor", material.emissiveFactor);
-            shader.setFloat("uMetallicFactor", material.metallicFactor);
-            shader.setFloat("uRoughnessFactor", material.roughnessFactor);
-            shader.setFloat("uNormalScale", material.normalScale);
-            shader.setFloat("uOcclusionStrength", material.occlusionStrength);
-            shader.setFloat("uClearcoatFactor", material.clearcoatFactor);
-            shader.setFloat("uClearcoatRoughnessFactor", material.clearcoatRoughnessFactor);
-            shader.setInt("uIsBlended", material.blended ? 1 : 0);
-
-            bindMaterialTexture(material.baseColorTexture, 0, "uHasBaseColorTexture");
-            bindMaterialTexture(material.metallicRoughnessTexture, 1, "uHasMetallicRoughnessTexture");
-            bindMaterialTexture(material.normalTexture, 2, "uHasNormalTexture");
-            bindMaterialTexture(material.occlusionTexture, 3, "uHasOcclusionTexture");
-            bindMaterialTexture(material.emissiveTexture, 4, "uHasEmissiveTexture");
-
+            bindMaterial(shader, material);
             glBindVertexArray(mesh.vertexArray);
             glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
         }
@@ -572,6 +636,8 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
 
 void Model::drawShadow(const Shader& shader, const glm::mat4& transform) const
 {
+    shader.setInt("uUseInstancing", 0);
+    shader.setInt("uAlphaCutout", 0);
     shader.setMat4("uModel", transform);
 
     for (const Mesh& mesh : meshes)
@@ -589,6 +655,94 @@ void Model::drawShadow(const Shader& shader, const glm::mat4& transform) const
         glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
     }
 
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+}
+
+void Model::uploadInstances(const std::vector<glm::mat4>& transforms)
+{
+    if (instanceBuffer == 0 || transforms.empty())
+        return;
+
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+    const int count = static_cast<int>(transforms.size());
+    if (count > uploadedInstanceCapacity)
+    {
+        glBufferData(GL_ARRAY_BUFFER, count * sizeof(glm::mat4), transforms.data(), GL_DYNAMIC_DRAW);
+        uploadedInstanceCapacity = count;
+    }
+    else
+    {
+        glBufferSubData(GL_ARRAY_BUFFER, 0, count * sizeof(glm::mat4), transforms.data());
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void Model::drawInstanced(const Shader& shader, int instanceCount) const
+{
+    if (instanceCount <= 0 || instanceBuffer == 0)
+        return;
+
+    shader.setInt("uUseInstancing", 1);
+    shader.setInt("uBaseColorTexture", 0);
+    shader.setInt("uMetallicRoughnessTexture", 1);
+    shader.setInt("uNormalTexture", 2);
+    shader.setInt("uOcclusionTexture", 3);
+    shader.setInt("uEmissiveTexture", 4);
+
+    for (const Mesh& mesh : meshes)
+    {
+        const Material& material = materials[mesh.materialIndex];
+        bindMaterial(shader, material);
+
+        if (material.alphaCutout)
+            glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        else
+            glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+
+        glBindVertexArray(mesh.vertexArray);
+        glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, instanceCount);
+    }
+
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+}
+
+void Model::drawShadowInstanced(const Shader& shader, int instanceCount) const
+{
+    if (instanceCount <= 0 || instanceBuffer == 0)
+        return;
+
+    shader.setInt("uUseInstancing", 1);
+    shader.setInt("uBaseColorTexture", 0);
+
+    for (const Mesh& mesh : meshes)
+    {
+        const Material& material = materials[mesh.materialIndex];
+        if (material.doubleSided)
+            glDisable(GL_CULL_FACE);
+        else
+            glEnable(GL_CULL_FACE);
+
+        const bool hasCutoutTex = material.alphaCutout &&
+            material.baseColorTexture >= 0 &&
+            material.baseColorTexture < static_cast<int>(textures.size()) &&
+            textures[material.baseColorTexture] != 0;
+        shader.setInt("uAlphaCutout", hasCutoutTex ? 1 : 0);
+        if (hasCutoutTex)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, textures[material.baseColorTexture]);
+        }
+
+        glBindVertexArray(mesh.vertexArray);
+        glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, instanceCount);
+    }
+
+    shader.setInt("uAlphaCutout", 0);
+    glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
     glEnable(GL_CULL_FACE);
 }

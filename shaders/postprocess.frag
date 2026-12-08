@@ -6,6 +6,7 @@ uniform sampler2D uHdrBuffer;
 uniform sampler2D uBloomBuffer;
 uniform float uExposure;
 uniform float uBloomStrength;
+uniform float uSpeedFactor;
 
 out vec4 fragmentColor;
 
@@ -21,11 +22,32 @@ vec3 acesFilm(vec3 x)
 
 void main()
 {
-    vec3 hdrColor = texture(uHdrBuffer, vTexCoord).rgb;
-    vec3 bloomColor = texture(uBloomBuffer, vTexCoord).rgb;
+    vec2 fromCenter = vTexCoord - vec2(0.5);
+    float radialDist = length(fromCenter);
 
+    vec3 hdrColor;
+    if (uSpeedFactor > 0.01)
+    {
+        float edgeMask = smoothstep(0.22, 0.72, radialDist);
+        vec2 blurStep = fromCenter * (uSpeedFactor * edgeMask * 0.018);
+        hdrColor = (
+            texture(uHdrBuffer, vTexCoord).rgb +
+            texture(uHdrBuffer, vTexCoord - blurStep * 0.5).rgb +
+            texture(uHdrBuffer, vTexCoord - blurStep).rgb +
+            texture(uHdrBuffer, vTexCoord - blurStep * 1.5).rgb +
+            texture(uHdrBuffer, vTexCoord - blurStep * 2.0).rgb
+        ) * 0.2;
+    }
+    else
+    {
+        hdrColor = texture(uHdrBuffer, vTexCoord).rgb;
+    }
+
+    vec3 bloomColor = texture(uBloomBuffer, vTexCoord).rgb;
     vec3 combined = hdrColor + bloomColor * uBloomStrength;
-    vec3 exposed = combined * uExposure;
+
+    float vignette = 1.0 - smoothstep(0.45, 0.95, radialDist) * uSpeedFactor * 0.14;
+    vec3 exposed = combined * uExposure * vignette;
     vec3 toneMapped = acesFilm(exposed);
     vec3 srgb = pow(toneMapped, vec3(1.0 / 2.2));
 

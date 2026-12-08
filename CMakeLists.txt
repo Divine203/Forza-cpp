@@ -73,6 +73,7 @@ add_executable(
     src/Terrain.cpp
     src/TerrainChunk.cpp
     src/TerrainGenerator.cpp
+    src/WorldProps.cpp
 )
 
 target_include_directories(openroad PRIVATE src)

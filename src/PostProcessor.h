@@ -15,7 +15,7 @@ public:
     PostProcessor& operator=(const PostProcessor&) = delete;
 
     void beginScene(int width, int height);
-    void endSceneAndPresent(int width, int height);
+    void endSceneAndPresent(int width, int height, float speedFactor = 0.0f);
 
 private:
     static constexpr int bloomMipCount = 5;

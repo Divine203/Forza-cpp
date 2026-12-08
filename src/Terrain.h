@@ -21,9 +21,9 @@ public:
     Terrain(const Terrain&) = delete;
     Terrain& operator=(const Terrain&) = delete;
 
-    void update(const glm::vec3& cameraPosition);
+    bool update(const glm::vec3& cameraPosition);
     float heightAt(float x, float z) const;
-    void draw(const Shader& shader) const;
+    void draw(const Shader& shader, const glm::mat4& viewProjection) const;
     void drawShadow(const Shader& shader) const;
 
 private:
@@ -35,5 +35,6 @@ private:
     int centerChunkZ = 0;
     bool hasCenterChunk = false;
 
-    static constexpr int viewDistance = 4;
+    static constexpr int viewDistanceX = 1;
+    static constexpr int viewDistanceZ = 3;
 };
