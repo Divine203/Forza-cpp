@@ -6,8 +6,10 @@ in vec2 vRoadCoords;
 in float vViewDepth;
 
 uniform vec3 uSunDirection;
+uniform vec3 uSunRadiance;
 uniform vec3 uCameraPosition;
-uniform vec3 uFogColor;
+uniform vec3 uHorizonColor;
+uniform vec3 uSunHazeColor;
 uniform bool uUseSurfaceColor;
 uniform vec3 uSurfaceColor;
 
@@ -322,14 +324,13 @@ void main()
     }
 
     vec3 F0 = vec3(0.04);
-    vec3 sunRadiance = vec3(2.8, 2.65, 2.4);
 
     float NDF = distributionGGX(NdotH, roughness);
     float G = geometrySmith(NdotV, NdotL, roughness);
     vec3 F = fresnelSchlick(HdotV, F0);
     vec3 specularDirect = (NDF * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
     vec3 kD = vec3(1.0) - F;
-    vec3 directLighting = (kD * linearAlbedo / PI + specularDirect) * sunRadiance * NdotL * (1.0 - shadow);
+    vec3 directLighting = (kD * linearAlbedo / PI + specularDirect) * uSunRadiance * NdotL * (1.0 - shadow);
 
     vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
     vec3 kD_ibl = vec3(1.0) - F_ibl;
@@ -341,9 +342,11 @@ void main()
     vec3 ambient = (kD_ibl * irradiance * linearAlbedo + specularIbl) * surfaceAo * contactAo;
     vec3 litColor = ambient + directLighting;
 
-    float fogAmount = 1.0 - exp(-pow(cameraDistance * 0.0025, 2.0));
-    fogAmount = clamp(fogAmount, 0.0, 1.0);
-    vec3 linearFogColor = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
+    vec3 viewDir = normalize(vWorldPosition - uCameraPosition);
+    float sunCos = max(dot(viewDir, L), 0.0);
+    vec3 aerialFog = mix(uHorizonColor, uSunHazeColor, pow(sunCos, 5.0) * 0.75);
+    float heightDensity = exp(-max(vWorldPosition.y, 0.0) * 0.008);
+    float fogAmount = clamp(1.0 - exp(-pow(cameraDistance * 0.0019 * (0.7 + 0.3 * heightDensity), 2.0)), 0.0, 1.0);
 
-    fragmentColor = vec4(mix(litColor, linearFogColor, fogAmount), 1.0);
+    fragmentColor = vec4(mix(litColor, aerialFog, fogAmount), 1.0);
 }

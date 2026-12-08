@@ -14,6 +14,7 @@
 #include "Terrain.h"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <iostream>
 #include <string>
@@ -86,8 +87,31 @@ void run(GLFWwindow* window)
     glCullFace(GL_BACK);
     glEnable(GL_MULTISAMPLE);
 
-    const glm::vec3 sunDirection = glm::normalize(glm::vec3(-0.45f, 0.80f, 0.35f));
-    const glm::vec3 fogColor(0.72f, 0.86f, 0.96f);
+    const std::array<Atmosphere, 3> atmospherePresets = {{
+        {
+            glm::normalize(glm::vec3(-0.68f, 0.42f, -0.60f)),
+            glm::vec3(3.2f, 2.75f, 2.25f),
+            glm::pow(glm::vec3(0.13f, 0.36f, 0.76f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.68f, 0.81f, 0.94f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.98f, 0.78f, 0.56f), glm::vec3(2.2f)) * 1.35f
+        },
+        {
+            glm::normalize(glm::vec3(-0.78f, 0.20f, -0.59f)),
+            glm::vec3(3.8f, 2.15f, 1.15f),
+            glm::pow(glm::vec3(0.12f, 0.25f, 0.56f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.62f, 0.66f, 0.80f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(1.00f, 0.56f, 0.26f), glm::vec3(2.2f)) * 1.60f
+        },
+        {
+            glm::normalize(glm::vec3(-0.45f, 0.80f, 0.35f)),
+            glm::vec3(2.9f, 2.80f, 2.65f),
+            glm::pow(glm::vec3(0.16f, 0.42f, 0.78f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.72f, 0.86f, 0.96f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.92f, 0.90f, 0.84f), glm::vec3(2.2f)) * 1.15f
+        }
+    }};
+    const std::array<const char*, 3> atmosphereNames = {"Late Afternoon", "Golden Hour", "High Noon"};
+    size_t atmosphereIndex = 0;
 
     Shader terrainShader(shaderPath("terrain.vert"), shaderPath("terrain.frag"));
     Shader skyboxShader(shaderPath("skybox.vert"), shaderPath("skybox.frag"));
@@ -97,12 +121,13 @@ void run(GLFWwindow* window)
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
-    Skybox skybox(sunDirection, OPENROAD_SHADER_DIR);
+    Skybox skybox(atmospherePresets[atmosphereIndex], OPENROAD_SHADER_DIR);
 
     bool escapeWasPressed = false;
     bool mouseButtonWasPressed = false;
     bool cameraKeyWasPressed = false;
     bool resetKeyWasPressed = false;
+    bool timeKeyWasPressed = false;
     bool mouseCaptured = true;
     bool broadPhaseOptimized = false;
     double previousTime = glfwGetTime();
@@ -114,6 +139,7 @@ void run(GLFWwindow* window)
               << "  Mouse         Orbit the follow camera\n"
               << "  R             Reset the car\n"
               << "  C             Toggle follow / free camera\n"
+              << "  T             Cycle time of day\n"
               << "  Esc           Release mouse\n"
               << "  Left click    Capture mouse again\n"
               << "Free camera: WASD, Space/Ctrl, Shift for speed\n";
@@ -143,6 +169,13 @@ void run(GLFWwindow* window)
 
         if (keyPressedOnce(window, GLFW_KEY_R, resetKeyWasPressed))
             car.reset(terrain);
+
+        if (keyPressedOnce(window, GLFW_KEY_T, timeKeyWasPressed))
+        {
+            atmosphereIndex = (atmosphereIndex + 1) % atmospherePresets.size();
+            skybox.updateAtmosphere(atmospherePresets[atmosphereIndex]);
+            std::cout << "Atmosphere: " << atmosphereNames[atmosphereIndex] << '\n';
+        }
 
         if (camera.isFreeMode())
         {
@@ -175,12 +208,13 @@ void run(GLFWwindow* window)
         glfwGetFramebufferSize(window, &width, &height);
         if (width > 0 && height > 0)
         {
+            const Atmosphere& atmosphere = atmospherePresets[atmosphereIndex];
             const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
             constexpr float fovRadians = glm::radians(60.0f);
             const glm::mat4 projection = glm::perspective(fovRadians, aspectRatio, 0.1f, 3000.0f);
             const glm::mat4 view = camera.viewMatrix();
 
-            shadowMap.update(view, fovRadians, aspectRatio, sunDirection);
+            shadowMap.update(view, fovRadians, aspectRatio, atmosphere.sunDirection);
             for (int cascade = 0; cascade < ShadowMap::cascadeCount; ++cascade)
             {
                 shadowMap.beginCascade(cascade);
@@ -191,8 +225,7 @@ void run(GLFWwindow* window)
 
             postProcessor.beginScene(width, height);
 
-            const glm::vec3 clearColor = glm::pow(fogColor, glm::vec3(2.2f));
-            glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
+            glClearColor(atmosphere.horizonColor.r, atmosphere.horizonColor.g, atmosphere.horizonColor.b, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
             glActiveTexture(GL_TEXTURE5);
@@ -208,6 +241,11 @@ void run(GLFWwindow* window)
             const glm::vec3 cascadeSplits = shadowMap.cascadeSplits();
             const glm::vec3 cascadeTexelSizes = shadowMap.cascadeTexelSizes();
             const auto bindEnvironmentUniforms = [&](const Shader& shader) {
+                shader.setVec3("uSunDirection", atmosphere.sunDirection);
+                shader.setVec3("uSunRadiance", atmosphere.sunRadiance);
+                shader.setVec3("uHorizonColor", atmosphere.horizonColor);
+                shader.setVec3("uSunHazeColor", atmosphere.sunHazeColor);
+                shader.setVec3("uCameraPosition", camera.getPosition());
                 shader.setInt("uIrradianceMap", 5);
                 shader.setInt("uPrefilterMap", 6);
                 shader.setInt("uBrdfLut", 7);
@@ -222,9 +260,6 @@ void run(GLFWwindow* window)
             terrainShader.use();
             terrainShader.setMat4("uView", view);
             terrainShader.setMat4("uProjection", projection);
-            terrainShader.setVec3("uSunDirection", sunDirection);
-            terrainShader.setVec3("uCameraPosition", camera.getPosition());
-            terrainShader.setVec3("uFogColor", fogColor);
             terrainShader.setVec3("uCarPosition", car.getPosition());
             terrainShader.setVec3("uCarForward", car.getForward());
             bindEnvironmentUniforms(terrainShader);
@@ -233,9 +268,6 @@ void run(GLFWwindow* window)
             modelShader.use();
             modelShader.setMat4("uView", view);
             modelShader.setMat4("uProjection", projection);
-            modelShader.setVec3("uSunDirection", sunDirection);
-            modelShader.setVec3("uCameraPosition", camera.getPosition());
-            modelShader.setVec3("uFogColor", fogColor);
             bindEnvironmentUniforms(modelShader);
             car.draw(modelShader);
 
@@ -243,6 +275,12 @@ void run(GLFWwindow* window)
             const glm::mat4 skyboxView = glm::mat4(glm::mat3(view));
             skyboxShader.setMat4("uView", skyboxView);
             skyboxShader.setMat4("uProjection", projection);
+            skyboxShader.setVec3("uSunDirection", atmosphere.sunDirection);
+            skyboxShader.setVec3("uSunRadiance", atmosphere.sunRadiance);
+            skyboxShader.setVec3("uZenithColor", atmosphere.zenithColor);
+            skyboxShader.setVec3("uHorizonColor", atmosphere.horizonColor);
+            skyboxShader.setVec3("uSunHazeColor", atmosphere.sunHazeColor);
+            skyboxShader.setFloat("uTime", static_cast<float>(currentTime));
             skyboxShader.setInt("uSkybox", 0);
             skybox.draw();
 

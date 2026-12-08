@@ -38,8 +38,10 @@ uniform float uClearcoatFactor;
 uniform float uClearcoatRoughnessFactor;
 
 uniform vec3 uSunDirection;
+uniform vec3 uSunRadiance;
 uniform vec3 uCameraPosition;
-uniform vec3 uFogColor;
+uniform vec3 uHorizonColor;
+uniform vec3 uSunHazeColor;
 
 out vec4 fragmentColor;
 
@@ -194,7 +196,6 @@ void main()
     float shadow = computeShadow(vWorldPosition, geomNormal, max(dot(geomNormal, L), 0.0));
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
-    vec3 sunRadiance = vec3(3.0, 2.85, 2.6);
 
     // Direct sunlight Cook-Torrance BRDF
     float NDF = distributionGGX(NdotH, roughness);
@@ -203,7 +204,7 @@ void main()
 
     vec3 specularDirect = (NDF * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
     vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-    vec3 directLighting = (kD * albedo / PI + specularDirect) * sunRadiance * NdotL * (1.0 - shadow);
+    vec3 directLighting = (kD * albedo / PI + specularDirect) * uSunRadiance * NdotL * (1.0 - shadow);
 
     // Indirect IBL
     vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
@@ -234,7 +235,7 @@ void main()
         vec2 ccBrdf = texture(uBrdfLut, vec2(NdotV, ccRoughness)).rg;
         vec3 ccIbl = ccPrefiltered * (Fc * ccBrdf.x + ccBrdf.y) * ao;
 
-        color = color * (1.0 - Fc) + vec3(ccDirect) * sunRadiance * NdotL * (1.0 - shadow) + ccIbl;
+        color = color * (1.0 - Fc) + vec3(ccDirect) * uSunRadiance * NdotL * (1.0 - shadow) + ccIbl;
     }
 
     color += emissive;
@@ -247,9 +248,11 @@ void main()
     }
 
     float cameraDistance = length(uCameraPosition - vWorldPosition);
-    float fogAmount = 1.0 - exp(-pow(cameraDistance * 0.0025, 2.0));
-    fogAmount = clamp(fogAmount, 0.0, 1.0);
-    vec3 linearFogColor = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
+    vec3 viewDir = normalize(vWorldPosition - uCameraPosition);
+    float sunCos = max(dot(viewDir, L), 0.0);
+    vec3 aerialFog = mix(uHorizonColor, uSunHazeColor, pow(sunCos, 5.0) * 0.75);
+    float heightDensity = exp(-max(vWorldPosition.y, 0.0) * 0.008);
+    float fogAmount = clamp(1.0 - exp(-pow(cameraDistance * 0.0019 * (0.7 + 0.3 * heightDensity), 2.0)), 0.0, 1.0);
 
-    fragmentColor = vec4(mix(color, linearFogColor, fogAmount), outAlpha);
+    fragmentColor = vec4(mix(color, aerialFog, fogAmount), outAlpha);
 }
