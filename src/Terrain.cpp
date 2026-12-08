@@ -64,3 +64,10 @@ void Terrain::draw(const Shader& shader) const
     for (const auto& [coordinates, chunk] : chunks)
         chunk->drawRoad();
 }
+
+void Terrain::drawShadow(const Shader& shader) const
+{
+    shader.setMat4("uModel", glm::mat4(1.0f));
+    for (const auto& [coordinates, chunk] : chunks)
+        chunk->draw();
+}

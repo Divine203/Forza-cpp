@@ -28,12 +28,14 @@ public:
     void updateFromPhysics(float deltaTime, float interpolationAlpha = 1.0f);
     void reset(const Terrain& terrain);
     void draw(const Shader& shader) const;
+    void drawShadow(const Shader& shader) const;
 
     const glm::vec3& getPosition() const;
     glm::vec3 getForward() const;
     float getSpeed() const;
 
 private:
+    glm::mat4 modelTransform() const;
     void flipUpright();
 
     struct Impl;

@@ -569,3 +569,26 @@ void Model::draw(const Shader& shader, const glm::mat4& transform) const
     glBindVertexArray(0);
     glEnable(GL_CULL_FACE);
 }
+
+void Model::drawShadow(const Shader& shader, const glm::mat4& transform) const
+{
+    shader.setMat4("uModel", transform);
+
+    for (const Mesh& mesh : meshes)
+    {
+        const Material& material = materials[mesh.materialIndex];
+        if (material.blended)
+            continue;
+
+        if (material.doubleSided)
+            glDisable(GL_CULL_FACE);
+        else
+            glEnable(GL_CULL_FACE);
+
+        glBindVertexArray(mesh.vertexArray);
+        glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+}

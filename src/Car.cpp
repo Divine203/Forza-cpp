@@ -444,13 +444,23 @@ void Car::reset(const Terrain& terrain)
     impl->lastUprightYaw = std::atan2(-forward.x, -forward.z);
 }
 
-void Car::draw(const Shader& shader) const
+glm::mat4 Car::modelTransform() const
 {
     glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
     transform *= glm::mat4_cast(orientation);
     transform = glm::translate(transform, glm::vec3(0.0f, modelVerticalOffset, 0.0f));
     transform = glm::rotate(transform, modelHeadingOffset, glm::vec3(0.0f, 1.0f, 0.0f));
-    model.draw(shader, transform);
+    return transform;
+}
+
+void Car::draw(const Shader& shader) const
+{
+    model.draw(shader, modelTransform());
+}
+
+void Car::drawShadow(const Shader& shader) const
+{
+    model.drawShadow(shader, modelTransform());
 }
 
 const glm::vec3& Car::getPosition() const

@@ -68,6 +68,7 @@ add_executable(
     src/Road.cpp
     src/RoadPath.cpp
     src/Shader.cpp
+    src/ShadowMap.cpp
     src/Skybox.cpp
     src/Terrain.cpp
     src/TerrainChunk.cpp

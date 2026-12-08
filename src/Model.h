@@ -17,6 +17,7 @@ public:
     Model& operator=(const Model&) = delete;
 
     void draw(const Shader& shader, const glm::mat4& transform) const;
+    void drawShadow(const Shader& shader, const glm::mat4& transform) const;
 
 private:
     struct Vertex

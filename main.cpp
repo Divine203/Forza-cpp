@@ -9,6 +9,7 @@
 #include "PhysicsWorld.h"
 #include "PostProcessor.h"
 #include "Shader.h"
+#include "ShadowMap.h"
 #include "Skybox.h"
 #include "Terrain.h"
 
@@ -92,6 +93,7 @@ void run(GLFWwindow* window)
     Shader skyboxShader(shaderPath("skybox.vert"), shaderPath("skybox.frag"));
     Shader modelShader(shaderPath("model.vert"), shaderPath("model.frag"));
     PostProcessor postProcessor(OPENROAD_SHADER_DIR);
+    ShadowMap shadowMap(OPENROAD_SHADER_DIR);
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
@@ -173,15 +175,39 @@ void run(GLFWwindow* window)
         glfwGetFramebufferSize(window, &width, &height);
         if (width > 0 && height > 0)
         {
+            const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
+            constexpr float fovRadians = glm::radians(60.0f);
+            const glm::mat4 projection = glm::perspective(fovRadians, aspectRatio, 0.1f, 3000.0f);
+            const glm::mat4 view = camera.viewMatrix();
+
+            shadowMap.update(view, fovRadians, aspectRatio, sunDirection);
+            for (int cascade = 0; cascade < ShadowMap::cascadeCount; ++cascade)
+            {
+                shadowMap.beginCascade(cascade);
+                terrain.drawShadow(shadowMap.depthShader());
+                car.drawShadow(shadowMap.depthShader());
+            }
+            shadowMap.end();
+
             postProcessor.beginScene(width, height);
 
             const glm::vec3 clearColor = glm::pow(fogColor, glm::vec3(2.2f));
             glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-            const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
-            const glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspectRatio, 0.1f, 3000.0f);
-            const glm::mat4 view = camera.viewMatrix();
+            glActiveTexture(GL_TEXTURE8);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, shadowMap.textureArray());
+            const auto& lightMatrices = shadowMap.lightSpaceMatrices();
+            const glm::vec3 cascadeSplits = shadowMap.cascadeSplits();
+            const glm::vec3 cascadeTexelSizes = shadowMap.cascadeTexelSizes();
+            const auto bindShadowUniforms = [&](const Shader& shader) {
+                shader.setInt("uShadowMap", 8);
+                shader.setMat4("uLightSpaceMatrices[0]", lightMatrices[0]);
+                shader.setMat4("uLightSpaceMatrices[1]", lightMatrices[1]);
+                shader.setMat4("uLightSpaceMatrices[2]", lightMatrices[2]);
+                shader.setVec3("uCascadeSplits", cascadeSplits);
+                shader.setVec3("uCascadeTexelSizes", cascadeTexelSizes);
+            };
 
             terrainShader.use();
             terrainShader.setMat4("uView", view);
@@ -189,6 +215,9 @@ void run(GLFWwindow* window)
             terrainShader.setVec3("uSunDirection", sunDirection);
             terrainShader.setVec3("uCameraPosition", camera.getPosition());
             terrainShader.setVec3("uFogColor", fogColor);
+            terrainShader.setVec3("uCarPosition", car.getPosition());
+            terrainShader.setVec3("uCarForward", car.getForward());
+            bindShadowUniforms(terrainShader);
             terrain.draw(terrainShader);
 
             modelShader.use();
@@ -206,6 +235,7 @@ void run(GLFWwindow* window)
             glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.prefilterTexture());
             glActiveTexture(GL_TEXTURE7);
             glBindTexture(GL_TEXTURE_2D, skybox.brdfLutTexture());
+            bindShadowUniforms(modelShader);
             car.draw(modelShader);
 
             skyboxShader.use();

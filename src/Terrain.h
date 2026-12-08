@@ -24,6 +24,7 @@ public:
     void update(const glm::vec3& cameraPosition);
     float heightAt(float x, float z) const;
     void draw(const Shader& shader) const;
+    void drawShadow(const Shader& shader) const;
 
 private:
     PhysicsWorld& physicsWorld;
