@@ -97,6 +97,7 @@ struct Car::Impl
             if (impactSpeed >= 6.0f)
             {
                 vehicle->crashTimer = 1.5f;
+                vehicle->pendingCrashSoundGain = std::clamp((impactSpeed - 6.0f) / 18.0f, 0.2f, 1.0f);
                 std::cout << "Crash detected. Press R to reset the car.\n";
             }
         }
@@ -147,6 +148,7 @@ struct Car::Impl
     float rawSteering = 0.0f;
     bool handBrakeActive = false;
     float crashTimer = 0.0f;
+    float pendingCrashSoundGain = 0.0f;
     float flipTimer = 0.0f;
     float airborneTimer = 0.0f;
     float lastUprightYaw = 0.0f;
@@ -447,6 +449,7 @@ void Car::flipUpright()
     impl->handBrakeActive = false;
     impl->controller->SetDriverInput(0.0f, 0.0f, 0.0f, 0.0f);
     impl->crashTimer = 0.0f;
+    impl->pendingCrashSoundGain = 0.0f;
     impl->flipTimer = 0.0f;
     impl->airborneTimer = 0.0f;
     impl->hasBodyContact = false;
@@ -480,6 +483,7 @@ void Car::reset(const Terrain& terrain)
     impl->controller->SetDriverInput(0.0f, 0.0f, 0.0f, 0.0f);
     impl->controller->GetEngine().SetCurrentRPM(1000.0f);
     impl->crashTimer = 0.0f;
+    impl->pendingCrashSoundGain = 0.0f;
     impl->flipTimer = 0.0f;
     impl->airborneTimer = 0.0f;
     impl->hasBodyContact = false;
@@ -526,4 +530,39 @@ glm::vec3 Car::getForward() const
 float Car::getSpeed() const
 {
     return speed;
+}
+
+float Car::getEngineRPM() const
+{
+    return impl->controller->GetEngine().GetCurrentRPM();
+}
+
+float Car::getSkidAmount() const
+{
+    float skidAmount = 0.0f;
+    int contactingWheels = 0;
+    for (const JPH::Wheel* wheel : impl->vehicle->GetWheels())
+    {
+        if (!wheel->HasContact())
+            continue;
+
+        const auto* wheelWV = static_cast<const JPH::WheelWV*>(wheel);
+        const float longitudinalSkid = std::clamp(std::abs(wheelWV->mLongitudinalSlip) / 6.0f, 0.0f, 1.0f);
+        const float lateralSkid = std::clamp((std::abs(wheelWV->mLateralSlip) - 0.08f) / 0.42f, 0.0f, 1.0f);
+        skidAmount += std::max(longitudinalSkid, lateralSkid);
+        ++contactingWheels;
+    }
+
+    if (contactingWheels == 0)
+        return 0.0f;
+
+    const float minimumSpeedBlend = std::clamp((speed - 6.0f) / 8.0f, 0.0f, 1.0f);
+    return (skidAmount / contactingWheels) * minimumSpeedBlend;
+}
+
+float Car::consumeCrashSoundGain()
+{
+    const float gain = impl->pendingCrashSoundGain;
+    impl->pendingCrashSoundGain = 0.0f;
+    return gain;
 }

@@ -33,6 +33,9 @@ public:
     const glm::vec3& getPosition() const;
     glm::vec3 getForward() const;
     float getSpeed() const;
+    float getEngineRPM() const;
+    float getSkidAmount() const;
+    float consumeCrashSoundGain();
 
 private:
     glm::mat4 modelTransform() const;

@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GLEW REQUIRED IMPORTED_TARGET glew)
 pkg_check_modules(GLFW REQUIRED IMPORTED_TARGET glfw3)
+pkg_check_modules(OPENAL REQUIRED IMPORTED_TARGET openal)
 find_package(OpenGL REQUIRED)
 
 include(FetchContent)
@@ -60,6 +61,7 @@ target_include_directories(
 add_executable(
     openroad
     main.cpp
+    src/AudioManager.cpp
     src/Camera.cpp
     src/Car.cpp
     src/Model.cpp
@@ -88,6 +90,7 @@ target_link_libraries(
     openroad PRIVATE
     PkgConfig::GLEW
     PkgConfig::GLFW
+    PkgConfig::OPENAL
     OpenGL::GL
     glm::glm
     fast_noise_lite

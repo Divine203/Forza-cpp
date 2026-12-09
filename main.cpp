@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "AudioManager.h"
 #include "Camera.h"
 #include "Car.h"
 #include "PhysicsWorld.h"
@@ -122,6 +123,7 @@ void run(GLFWwindow* window)
     PhysicsWorld physics;
     Terrain terrain(physics);
     Car car(assetPath("black-lambo.glb"), terrain, physics);
+    AudioManager audio(assetPath("audio"));
     WorldProps worldProps(OPENROAD_ASSET_DIR);
     Skybox skybox(atmospherePresets[atmosphereIndex], OPENROAD_SHADER_DIR);
 
@@ -211,6 +213,7 @@ void run(GLFWwindow* window)
             worldProps.update(car.getPosition(), terrain);
             camera.updateFollow(car.getPosition(), car.getForward(), deltaTime, car.getSpeed());
         }
+        audio.update(car, camera, deltaTime);
 
         const float targetSpeedFactor = camera.isFreeMode()
             ? 0.0f
