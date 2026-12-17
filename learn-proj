@@ -1,0 +1,19 @@
+UNDERSTAND BETTER.
+-------------------
+
+- Stack used.
+- Window loading
+- Sky box
+- Terrain generation
+- Road Generation
+- GLB Model loading
+- Movement controls
+- Physics
+- Graphics
+ * Phase 1: HDR Pipeline, Linear Color Space, & Post-Processing
+ * Phase 2: PBR Materials & Sky Reflections (IBL) on the Car
+ * Phase 3: Shadows (Cascaded Shadow Maps)
+ * Phase 4: Realistic Road & Terrain Surfaces
+ * Phase 5: Atmospheric Sky, Aerial Perspective, & Lighting Mood
+ * Phase 6: World Props, Wheel/Light Animation, & Speed Cues
+- Audio and soundeffect.
