@@ -14,6 +14,7 @@ A C++17 and OpenGL 3.3 driving environment with procedural terrain, an endless g
 - The `assets/black-lambo.glb` player car loaded with tinygltf, including node transforms, materials, and embedded textures.
 - A close third-person follow camera with mouse orbit, speed-aware catch-up, smoothed targets, delayed yaw tracking, and frame-spike protection, plus an optional free camera.
 - Directional lighting, simple specular highlights, distance fog, and a generated daytime cubemap skybox.
+- Forward-facing headlights illuminate the road and nearby scenery when night is selected.
 
 ### Vehicle physics
 
@@ -69,6 +70,8 @@ CMake downloads GLM 1.0.1, FastNoiseLite 1.1.0, tinygltf 2.9.7, and Jolt Physics
 | Mouse | Orbit the third-person camera |
 | R | Reset the car, including crashes and rollovers |
 | C | Switch to the free camera |
+| 1 | Switch to night |
+| T | Cycle time of day |
 | Esc | Release the mouse |
 | Left click | Capture the mouse again |
 

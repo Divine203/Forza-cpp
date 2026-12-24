@@ -43,6 +43,9 @@ uniform vec3 uSunRadiance;
 uniform vec3 uCameraPosition;
 uniform vec3 uHorizonColor;
 uniform vec3 uSunHazeColor;
+uniform vec3 uHeadlightPositions[2];
+uniform vec3 uHeadlightDirection;
+uniform int uHeadlightsEnabled;
 
 out vec4 fragmentColor;
 
@@ -150,6 +153,25 @@ float computeShadow(vec3 worldPos, vec3 geomNormal, float NdotL)
     return shadow;
 }
 
+vec3 computeHeadlightLighting(vec3 worldPos, vec3 normal, vec3 albedo)
+{
+    if (uHeadlightsEnabled == 0)
+        return vec3(0.0);
+
+    vec3 lighting = vec3(0.0);
+    for (int i = 0; i < 2; ++i)
+    {
+        vec3 fromLight = worldPos - uHeadlightPositions[i];
+        float distanceToLight = length(fromLight);
+        vec3 lightRay = fromLight / max(distanceToLight, 1e-4);
+        float cone = smoothstep(0.84, 0.94, dot(normalize(uHeadlightDirection), lightRay));
+        float attenuation = 1.0 / (1.0 + 0.02 * distanceToLight + 0.012 * distanceToLight * distanceToLight);
+        float NdotL = max(dot(normal, -lightRay), 0.0);
+        lighting += albedo * vec3(1.0, 0.88, 0.70) * (80.0 / PI) * attenuation * cone * NdotL;
+    }
+    return lighting;
+}
+
 void main()
 {
     vec4 baseColor = uBaseColorFactor;
@@ -221,7 +243,7 @@ void main()
     vec3 specularIbl = prefilteredColor * (F_ibl * brdf.x + brdf.y);
 
     vec3 ambient = (kD_ibl * diffuseIbl + specularIbl) * ao;
-    vec3 color = ambient + directLighting;
+    vec3 color = ambient + directLighting + computeHeadlightLighting(vWorldPosition, N, albedo);
 
     // Automotive clearcoat layer (KHR_materials_clearcoat)
     float clearcoat = clamp(uClearcoatFactor, 0.0, 1.0);

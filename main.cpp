@@ -89,7 +89,7 @@ void run(GLFWwindow* window)
     glCullFace(GL_BACK);
     glEnable(GL_MULTISAMPLE);
 
-    const std::array<Atmosphere, 3> atmospherePresets = {{
+    const std::array<Atmosphere, 4> atmospherePresets = {{
         {
             glm::normalize(glm::vec3(-0.68f, 0.42f, -0.60f)),
             glm::vec3(3.2f, 2.75f, 2.25f),
@@ -110,9 +110,16 @@ void run(GLFWwindow* window)
             glm::pow(glm::vec3(0.16f, 0.42f, 0.78f), glm::vec3(2.2f)),
             glm::pow(glm::vec3(0.72f, 0.86f, 0.96f), glm::vec3(2.2f)),
             glm::pow(glm::vec3(0.92f, 0.90f, 0.84f), glm::vec3(2.2f)) * 1.15f
+        },
+        {
+            glm::normalize(glm::vec3(-0.25f, -0.35f, -0.60f)),
+            glm::vec3(0.08f, 0.12f, 0.18f),
+            glm::pow(glm::vec3(0.015f, 0.035f, 0.10f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.025f, 0.055f, 0.12f), glm::vec3(2.2f)),
+            glm::pow(glm::vec3(0.08f, 0.10f, 0.16f), glm::vec3(2.2f)) * 0.35f
         }
     }};
-    const std::array<const char*, 3> atmosphereNames = {"Late Afternoon", "Golden Hour", "High Noon"};
+    const std::array<const char*, 4> atmosphereNames = {"Late Afternoon", "Golden Hour", "High Noon", "Night"};
     size_t atmosphereIndex = 0;
 
     Shader terrainShader(shaderPath("terrain.vert"), shaderPath("terrain.frag"));
@@ -132,6 +139,7 @@ void run(GLFWwindow* window)
     bool cameraKeyWasPressed = false;
     bool resetKeyWasPressed = false;
     bool timeKeyWasPressed = false;
+    bool nightKeyWasPressed = false;
     bool mouseCaptured = true;
     bool terrainChanged = false;
     float smoothedSpeedFactor = 0.0f;
@@ -145,6 +153,7 @@ void run(GLFWwindow* window)
               << "  R             Reset the car\n"
               << "  C             Toggle follow / free camera\n"
               << "  T             Cycle time of day\n"
+              << "  1             Night\n"
               << "  Esc           Release mouse\n"
               << "  Left click    Capture mouse again\n"
               << "Free camera: WASD, Space/Ctrl, Shift for speed\n";
@@ -174,6 +183,13 @@ void run(GLFWwindow* window)
 
         if (keyPressedOnce(window, GLFW_KEY_R, resetKeyWasPressed))
             car.reset(terrain);
+
+        if (keyPressedOnce(window, GLFW_KEY_1, nightKeyWasPressed))
+        {
+            atmosphereIndex = 3;
+            skybox.updateAtmosphere(atmospherePresets[atmosphereIndex]);
+            std::cout << "Atmosphere: " << atmosphereNames[atmosphereIndex] << '\n';
+        }
 
         if (keyPressedOnce(window, GLFW_KEY_T, timeKeyWasPressed))
         {
@@ -262,11 +278,18 @@ void run(GLFWwindow* window)
             const glm::vec3 cascadeSplits = shadowMap.cascadeSplits();
             const glm::vec3 cascadeTexelSizes = shadowMap.cascadeTexelSizes();
             const auto bindEnvironmentUniforms = [&](const Shader& shader) {
+                const glm::vec3 carForward = car.getForward();
+                const glm::vec3 carRight = glm::normalize(glm::cross(carForward, glm::vec3(0.0f, 1.0f, 0.0f)));
+                const glm::vec3 headlightBase = car.getPosition() + carForward * 1.7f + glm::vec3(0.0f, -0.15f, 0.0f);
                 shader.setVec3("uSunDirection", atmosphere.sunDirection);
                 shader.setVec3("uSunRadiance", atmosphere.sunRadiance);
                 shader.setVec3("uHorizonColor", atmosphere.horizonColor);
                 shader.setVec3("uSunHazeColor", atmosphere.sunHazeColor);
                 shader.setVec3("uCameraPosition", camera.getPosition());
+                shader.setVec3("uHeadlightPositions[0]", headlightBase - carRight * 0.62f);
+                shader.setVec3("uHeadlightPositions[1]", headlightBase + carRight * 0.62f);
+                shader.setVec3("uHeadlightDirection", glm::normalize(carForward + glm::vec3(0.0f, -0.06f, 0.0f)));
+                shader.setInt("uHeadlightsEnabled", atmosphereIndex == 3 ? 1 : 0);
                 shader.setInt("uIrradianceMap", 5);
                 shader.setInt("uPrefilterMap", 6);
                 shader.setInt("uBrdfLut", 7);

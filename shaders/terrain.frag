@@ -22,6 +22,9 @@ uniform vec3 uCascadeSplits;
 uniform vec3 uCascadeTexelSizes;
 uniform vec3 uCarPosition;
 uniform vec3 uCarForward;
+uniform vec3 uHeadlightPositions[2];
+uniform vec3 uHeadlightDirection;
+uniform int uHeadlightsEnabled;
 
 out vec4 fragmentColor;
 
@@ -155,6 +158,25 @@ float computeShadow(vec3 worldPos, vec3 geomNormal, float NdotL)
         }
     }
     return shadow;
+}
+
+vec3 computeHeadlightLighting(vec3 worldPos, vec3 normal, vec3 albedo)
+{
+    if (uHeadlightsEnabled == 0)
+        return vec3(0.0);
+
+    vec3 lighting = vec3(0.0);
+    for (int i = 0; i < 2; ++i)
+    {
+        vec3 fromLight = worldPos - uHeadlightPositions[i];
+        float distanceToLight = length(fromLight);
+        vec3 lightRay = fromLight / max(distanceToLight, 1e-4);
+        float cone = smoothstep(0.84, 0.94, dot(normalize(uHeadlightDirection), lightRay));
+        float attenuation = 1.0 / (1.0 + 0.02 * distanceToLight + 0.012 * distanceToLight * distanceToLight);
+        float NdotL = max(dot(normal, -lightRay), 0.0);
+        lighting += albedo * vec3(1.0, 0.88, 0.70) * (80.0 / PI) * attenuation * cone * NdotL;
+    }
+    return lighting;
 }
 
 void evaluateTerrainSurface(
@@ -340,7 +362,7 @@ void main()
     vec3 specularIbl = prefiltered * (F_ibl * brdf.x + brdf.y);
 
     vec3 ambient = (kD_ibl * irradiance * linearAlbedo + specularIbl) * surfaceAo * contactAo;
-    vec3 litColor = ambient + directLighting;
+    vec3 litColor = ambient + directLighting + computeHeadlightLighting(vWorldPosition, N, linearAlbedo);
 
     vec3 viewDir = normalize(vWorldPosition - uCameraPosition);
     float sunCos = max(dot(viewDir, L), 0.0);
