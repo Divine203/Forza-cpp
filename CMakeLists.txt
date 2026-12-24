@@ -6,44 +6,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(GLEW REQUIRED IMPORTED_TARGET glew)
 pkg_check_modules(GLFW REQUIRED IMPORTED_TARGET glfw3)
 find_package(OpenGL REQUIRED)
 
-include(FetchContent)
-
-set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    glm
-    GIT_REPOSITORY https://github.com/g-truc/glm.git
-    GIT_TAG 1.0.1
-    GIT_SHALLOW TRUE
-)
-
-FetchContent_MakeAvailable(glm)
-
-add_executable(
-    openroad
-    main.cpp
-    src/Camera.cpp
-    src/Shader.cpp
-    src/Skybox.cpp
-    src/Terrain.cpp
-)
-
-target_include_directories(openroad PRIVATE src)
-target_compile_definitions(
-    openroad PRIVATE
-    GLFW_INCLUDE_NONE
-    OPENROAD_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
-)
+add_executable(openroad main.cpp)
 
 target_link_libraries(
     openroad PRIVATE
-    PkgConfig::GLEW
     PkgConfig::GLFW
     OpenGL::GL
-    glm::glm
 )
 
 if(MSVC)
