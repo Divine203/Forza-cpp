@@ -28,6 +28,10 @@ Terrain::~Terrain()
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
+    glDeleteVertexArrays(1, &flatGridVertexArray);
+    glDeleteBuffers(1, &flatGridVertexBuffer);
+    glDeleteVertexArrays(1, &projectionVertexArray);
+    glDeleteBuffers(1, &projectionVertexBuffer);
 }
 
 float Terrain::heightAt(float x, float z) const
@@ -40,10 +44,41 @@ float Terrain::heightAt(float x, float z) const
     return hills + mountains;
 }
 
+void Terrain::setDisplayMode(DisplayMode mode)
+{
+    displayMode = mode;
+}
+
+Terrain::DisplayMode Terrain::getDisplayMode() const
+{
+    return displayMode;
+}
+
 void Terrain::draw() const
 {
-    glBindVertexArray(vertexArray);
-    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+    switch (displayMode)
+    {
+    case DisplayMode::FlatGrid:
+        glBindVertexArray(flatGridVertexArray);
+        glDrawArrays(GL_LINES, 0, flatGridVertexCount);
+        break;
+    case DisplayMode::HeightProjection:
+        glBindVertexArray(flatGridVertexArray);
+        glDrawArrays(GL_LINES, 0, flatGridVertexCount);
+        glBindVertexArray(projectionVertexArray);
+        glDrawArrays(GL_LINES, 0, projectionVertexCount);
+        break;
+    case DisplayMode::TriangleConnections:
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        glBindVertexArray(vertexArray);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        break;
+    case DisplayMode::Colors:
+        glBindVertexArray(vertexArray);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+        break;
+    }
     glBindVertexArray(0);
 }
 
@@ -119,6 +154,61 @@ void Terrain::createMesh()
 
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, normal)));
     glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+
+    std::vector<glm::vec3> flatGridVertices;
+    flatGridVertices.reserve((segmentCount + 1) * 4);
+    std::vector<glm::vec3> projectionVertices;
+    projectionVertices.reserve(verticesPerRow * verticesPerRow * 2);
+
+    for (int row = 0; row < verticesPerRow; ++row)
+    {
+        const float z = -halfSize + row * cellSize;
+        flatGridVertices.emplace_back(-halfSize, 0.0f, z);
+        flatGridVertices.emplace_back(halfSize, 0.0f, z);
+
+        for (int column = 0; column < verticesPerRow; ++column)
+        {
+            const float x = -halfSize + column * cellSize;
+            const float vertexZ = -halfSize + row * cellSize;
+            projectionVertices.emplace_back(x, 0.0f, vertexZ);
+            projectionVertices.emplace_back(x, heightAt(x, vertexZ), vertexZ);
+        }
+    }
+
+    for (int column = 0; column < verticesPerRow; ++column)
+    {
+        const float x = -halfSize + column * cellSize;
+        flatGridVertices.emplace_back(x, 0.0f, -halfSize);
+        flatGridVertices.emplace_back(x, 0.0f, halfSize);
+    }
+
+    flatGridVertexCount = static_cast<int>(flatGridVertices.size());
+    glGenVertexArrays(1, &flatGridVertexArray);
+    glGenBuffers(1, &flatGridVertexBuffer);
+    glBindVertexArray(flatGridVertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, flatGridVertexBuffer);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        flatGridVertices.size() * sizeof(glm::vec3),
+        flatGridVertices.data(),
+        GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
+    glEnableVertexAttribArray(0);
+
+    projectionVertexCount = static_cast<int>(projectionVertices.size());
+    glGenVertexArrays(1, &projectionVertexArray);
+    glGenBuffers(1, &projectionVertexBuffer);
+    glBindVertexArray(projectionVertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, projectionVertexBuffer);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        projectionVertices.size() * sizeof(glm::vec3),
+        projectionVertices.data(),
+        GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
+    glEnableVertexAttribArray(0);
 
     glBindVertexArray(0);
 }

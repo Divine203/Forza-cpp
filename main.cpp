@@ -10,6 +10,7 @@
 #include "Terrain.h"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <iostream>
 #include <string>
@@ -88,6 +89,22 @@ void run(GLFWwindow* window)
     bool escapeWasPressed = false;
     bool mouseButtonWasPressed = false;
     bool mouseCaptured = true;
+    std::array<bool, 4> terrainModeKeysWerePressed{};
+    const std::array<int, 4> terrainModeKeys = {
+        GLFW_KEY_1, GLFW_KEY_2, GLFW_KEY_3, GLFW_KEY_4
+    };
+    const std::array<Terrain::DisplayMode, 4> terrainModes = {
+        Terrain::DisplayMode::FlatGrid,
+        Terrain::DisplayMode::HeightProjection,
+        Terrain::DisplayMode::TriangleConnections,
+        Terrain::DisplayMode::Colors
+    };
+    const std::array<const char*, 4> terrainModeNames = {
+        "Simple flat grid",
+        "Height projections",
+        "Triangle connections",
+        "Full colors"
+    };
     float previousTime = static_cast<float>(glfwGetTime());
 
     std::cout << "Controls:\n"
@@ -96,7 +113,11 @@ void run(GLFWwindow* window)
               << "  Space/Ctrl    Move up/down\n"
               << "  Shift         Move faster\n"
               << "  Esc           Release mouse\n"
-              << "  Left click    Capture mouse again\n";
+              << "  Left click    Capture mouse again\n"
+              << "  1             Simple flat grid\n"
+              << "  2             Height projections\n"
+              << "  3             Triangle connections\n"
+              << "  4             Full colors\n";
 
     while (!glfwWindowShouldClose(window))
     {
@@ -118,6 +139,15 @@ void run(GLFWwindow* window)
             setMouseCapture(window, camera, true);
         }
 
+        for (std::size_t mode = 0; mode < terrainModeKeys.size(); ++mode)
+        {
+            if (keyPressedOnce(window, terrainModeKeys[mode], terrainModeKeysWerePressed[mode]))
+            {
+                terrain.setDisplayMode(terrainModes[mode]);
+                std::cout << "Terrain mode: " << terrainModeNames[mode] << '\n';
+            }
+        }
+
         camera.processKeyboard(window, deltaTime);
 
         glClearColor(fogColor.r, fogColor.g, fogColor.b, 1.0f);
@@ -134,6 +164,7 @@ void run(GLFWwindow* window)
         terrainShader.setVec3("uSunDirection", sunDirection);
         terrainShader.setVec3("uCameraPosition", camera.getPosition());
         terrainShader.setVec3("uFogColor", fogColor);
+        terrainShader.setInt("uRenderMode", static_cast<int>(terrain.getDisplayMode()));
         terrain.draw();
 
         skyboxShader.use();

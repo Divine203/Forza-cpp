@@ -44,6 +44,10 @@ CMake downloads GLM 1.0.1 and FastNoiseLite 1.1.0 into the `build` directory. Th
 | Left Shift | Move faster |
 | Esc | Release the mouse |
 | Left click | Capture the mouse again |
+| 1 | Simple flat grid |
+| 2 | Height projections (vertical lines) |
+| 3 | Triangle connections |
+| 4 | Full terrain colors |
 
 Close the window to exit. The camera can pass through the terrain because collision and physics belong to a later milestone.
 

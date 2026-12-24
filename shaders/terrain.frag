@@ -6,11 +6,30 @@ in vec3 vNormal;
 uniform vec3 uSunDirection;
 uniform vec3 uCameraPosition;
 uniform vec3 uFogColor;
+uniform int uRenderMode;
 
 out vec4 fragmentColor;
 
 void main()
 {
+    if (uRenderMode == 1)
+    {
+        fragmentColor = vec4(0.16, 0.22, 0.18, 1.0);
+        return;
+    }
+
+    if (uRenderMode == 2)
+    {
+        fragmentColor = vec4(0.12, 0.42, 0.72, 1.0);
+        return;
+    }
+
+    if (uRenderMode == 3)
+    {
+        fragmentColor = vec4(0.06, 0.10, 0.13, 1.0);
+        return;
+    }
+
     vec3 normal = normalize(vNormal);
     float height = vWorldPosition.y;
     float slope = 1.0 - clamp(normal.y, 0.0, 1.0);
