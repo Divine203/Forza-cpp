@@ -55,5 +55,5 @@ private:
     static constexpr float followHeight = 0.8f;
     static constexpr float followHeightSmoothing = 14.0f;
     static constexpr float followDistanceSmoothing = 4.0f;
-    static constexpr float followRotationSmoothing = 5.5f;
+    static constexpr float followRotationSmoothing = 6.5f;
 };

@@ -14,6 +14,7 @@ A C++17 and OpenGL 3.3 driving environment with procedural terrain, an endless g
 - The `assets/black-lambo.glb` player car loaded with tinygltf, including node transforms, materials, and embedded textures.
 - A close third-person follow camera with mouse orbit, speed-aware catch-up, smoothed targets, delayed yaw tracking, and frame-spike protection, plus an optional free camera.
 - Directional lighting, simple specular highlights, distance fog, and a generated daytime cubemap skybox.
+- Forward-facing headlights illuminate the road and nearby scenery when night is selected.
 
 ### Vehicle physics
 
@@ -27,6 +28,7 @@ A C++17 and OpenGL 3.3 driving environment with procedural terrain, an endless g
 - Natural slope acceleration, chassis collisions, rollovers, and flips rather than scripted movement.
 - Contact-based crash detection that temporarily cuts throttle and applies the brakes.
 - Automatic upright recovery after one second upside down, preserving the last upright heading, plus a full manual reset that restores position, rotation, wheel state, and velocity.
+- OpenAL Soft playback for RPM-layered engine loops, tire slip, speed-dependent wind, and impact sounds.
 
 The visual model follows the physics body’s complete transform. Independent wheel-spin animation, suspension animation, camera collision, tire smoke, and crash particles remain future polish work. The road is one continuous route rather than a road network with intersections.
 
@@ -41,7 +43,8 @@ pacman -S --needed git \
   mingw-w64-ucrt-x86_64-ninja \
   mingw-w64-ucrt-x86_64-pkgconf \
   mingw-w64-ucrt-x86_64-glew \
-  mingw-w64-ucrt-x86_64-glfw
+  mingw-w64-ucrt-x86_64-glfw \
+  mingw-w64-ucrt-x86_64-openal
 ```
 
 Configure and build from the project directory:
@@ -67,6 +70,8 @@ CMake downloads GLM 1.0.1, FastNoiseLite 1.1.0, tinygltf 2.9.7, and Jolt Physics
 | Mouse | Orbit the third-person camera |
 | R | Reset the car, including crashes and rollovers |
 | C | Switch to the free camera |
+| 1 | Switch to night |
+| T | Cycle time of day |
 | Esc | Release the mouse |
 | Left click | Capture the mouse again |
 
@@ -86,6 +91,7 @@ Close the window to exit. Camera constants are in `src/Camera.h`. Vehicle setup 
 
 - `main.cpp`: window setup, input routing, physics stepping, rendering, and the frame loop.
 - `src/Car.*`: Jolt chassis, wheels, drivetrain, controls, crash/rollover detection, reset, and visual transform.
+- `src/AudioManager.*`: WAV loading, OpenAL playback, listener positioning, engine RPM layers, skid/wind ambience, and crash effects.
 - `src/Camera.*`: third-person follow behavior and the optional free camera.
 - `src/PhysicsWorld.*`: Jolt initialization, collision filtering, fixed-step simulation, and broad-phase management.
 - `src/PhysicsLayers.h`: static and dynamic collision-layer definitions.
@@ -98,4 +104,4 @@ Close the window to exit. Camera constants are in `src/Camera.h`. Vehicle setup 
 - `src/Skybox.*`: daytime cubemap and skybox mesh creation.
 - `src/Shader.*`: shader loading, compilation, and uniforms.
 - `shaders/`: terrain, model, and skybox GLSL shaders.
-- `assets/`: the player car and an additional unused car model. Author and license metadata are embedded in the GLB files.
+- `assets/`: vehicle and environment models plus the WAV files in `assets/audio/`. Author and license metadata are embedded in the GLB files.

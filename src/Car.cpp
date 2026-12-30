@@ -46,27 +46,27 @@ JPH::Ref<JPH::WheelSettings> createWheel(float x, float z, bool frontWheel)
     wheel->mSuspensionMinLength = 0.15f;
     wheel->mSuspensionMaxLength = 0.50f;
     wheel->mSuspensionPreloadLength = 0.0f;
-    wheel->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, 2.0f, 0.80f);
+    wheel->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, 2.3f, 0.82f);
     wheel->mRadius = 0.35f;
     wheel->mWidth = frontWheel ? 0.24f : 0.30f;
-    wheel->mMaxSteerAngle = frontWheel ? JPH::DegreesToRadians(48.0f) : 0.0f;
-    wheel->mMaxBrakeTorque = 4200.0f;
+    wheel->mMaxSteerAngle = frontWheel ? JPH::DegreesToRadians(45.0f) : 0.0f;
+    wheel->mMaxBrakeTorque = 4800.0f;
     wheel->mMaxHandBrakeTorque = frontWheel ? 0.0f : 6500.0f;
     wheel->mEnableSuspensionForcePoint = true;
     wheel->mSuspensionForcePoint = JPH::Vec3(x, -0.30f, z);
 
     wheel->mLongitudinalFriction.Clear();
-    wheel->mLongitudinalFriction.AddPoint(0.0f, 1.60f);
-    wheel->mLongitudinalFriction.AddPoint(0.08f, 1.90f);
-    wheel->mLongitudinalFriction.AddPoint(0.35f, 1.60f);
-    wheel->mLongitudinalFriction.AddPoint(1.0f, 1.20f);
+    wheel->mLongitudinalFriction.AddPoint(0.0f, 1.65f);
+    wheel->mLongitudinalFriction.AddPoint(0.08f, 1.95f);
+    wheel->mLongitudinalFriction.AddPoint(0.35f, 1.65f);
+    wheel->mLongitudinalFriction.AddPoint(1.0f, 1.25f);
 
     wheel->mLateralFriction.Clear();
-    const float lateralGrip = frontWheel ? 2.25f : 2.45f;
-    wheel->mLateralFriction.AddPoint(0.0f, lateralGrip * 0.78f);
+    const float lateralGrip = frontWheel ? 2.55f : 2.75f;
+    wheel->mLateralFriction.AddPoint(0.0f, lateralGrip * 0.85f);
     wheel->mLateralFriction.AddPoint(4.0f, lateralGrip);
-    wheel->mLateralFriction.AddPoint(14.0f, lateralGrip * 0.88f);
-    wheel->mLateralFriction.AddPoint(30.0f, lateralGrip * 0.72f);
+    wheel->mLateralFriction.AddPoint(15.0f, lateralGrip * 0.96f);
+    wheel->mLateralFriction.AddPoint(30.0f, lateralGrip * 0.88f);
 
     return JPH::StaticCast<JPH::WheelSettings>(wheel);
 }
@@ -97,6 +97,7 @@ struct Car::Impl
             if (impactSpeed >= 6.0f)
             {
                 vehicle->crashTimer = 1.5f;
+                vehicle->pendingCrashSoundGain = std::clamp((impactSpeed - 6.0f) / 18.0f, 0.2f, 1.0f);
                 std::cout << "Crash detected. Press R to reset the car.\n";
             }
         }
@@ -144,7 +145,10 @@ struct Car::Impl
     glm::vec3 currentPosition = glm::vec3(0.0f);
     glm::quat currentOrientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     float smoothedSteering = 0.0f;
+    float rawSteering = 0.0f;
+    bool handBrakeActive = false;
     float crashTimer = 0.0f;
+    float pendingCrashSoundGain = 0.0f;
     float flipTimer = 0.0f;
     float airborneTimer = 0.0f;
     float lastUprightYaw = 0.0f;
@@ -261,8 +265,41 @@ Car::Car(const std::string& modelPath, const Terrain& terrain, PhysicsWorld& phy
         const JPH::Vec3 bodyUp = bodyRot * JPH::Vec3::sAxisY();
         if (bodyUp.GetY() > 0.3f)
         {
-            const float speedSq = std::min(vehicleBody->GetLinearVelocity().LengthSq(), 14400.0f);
-            vehicleBody->AddForce(-bodyUp * (1.4f * speedSq));
+            const JPH::Vec3 linearVel = vehicleBody->GetLinearVelocity();
+            const float currentSpeed = linearVel.Length();
+            const float speedSq = std::min(currentSpeed * currentSpeed, 14400.0f);
+            vehicleBody->AddForce(-bodyUp * (2.2f * speedSq));
+
+            int groundedWheels = 0;
+            for (const JPH::Wheel* w : vehicle.GetWheels())
+            {
+                if (w->HasContact())
+                    ++groundedWheels;
+            }
+
+            const JPH::Vec3 bodyForward = bodyRot * JPH::Vec3(0.0f, 0.0f, -1.0f);
+            const float forwardSpeed = linearVel.Dot(bodyForward);
+            if (groundedWheels >= 2 && !impl->handBrakeActive && forwardSpeed > 8.0f)
+            {
+                const float speedNorm = std::clamp(currentSpeed / 110.0f, 0.0f, 1.0f);
+                const float maxYawRate = 1.65f - 0.85f * speedNorm;
+                const float targetYawRate = -impl->rawSteering * maxYawRate;
+                const float currentYawRate = vehicleBody->GetAngularVelocity().Dot(bodyUp);
+                const float yawTorque = std::clamp((targetYawRate - currentYawRate) * 14000.0f, -26000.0f, 26000.0f);
+                vehicleBody->AddTorque(bodyUp * yawTorque);
+
+                if (groundedWheels >= 3 && currentSpeed > 15.0f)
+                {
+                    const JPH::Vec3 rightRaw = bodyForward.Cross(bodyUp);
+                    if (rightRaw.LengthSq() > 1e-6f)
+                    {
+                        const JPH::Vec3 bodyRight = rightRaw.Normalized();
+                        const float lateralSpeed = linearVel.Dot(bodyRight);
+                        const float gripForce = std::clamp(-lateralSpeed * 4200.0f, -26000.0f, 26000.0f);
+                        vehicleBody->AddForce(bodyRight * gripForce);
+                    }
+                }
+            }
         }
     });
     impl->controller = static_cast<JPH::WheeledVehicleController*>(impl->vehicle->GetController());
@@ -281,14 +318,17 @@ void Car::processInput(GLFWwindow* window, float deltaTime)
     if (impl->crashTimer > 0.0f)
     {
         impl->smoothedSteering = 0.0f;
+        impl->rawSteering = 0.0f;
+        impl->handBrakeActive = true;
         impl->controller->SetDriverInput(0.0f, 0.0f, 1.0f, 1.0f);
         return;
     }
 
     float forwardInput = 0.0f;
-    float targetSteering = 0.0f;
+    float desiredSteer = 0.0f;
     float brakeInput = 0.0f;
     const float handBrakeInput = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS ? 1.0f : 0.0f;
+    impl->handBrakeActive = handBrakeInput > 0.5f;
 
     const glm::vec3 forward = getForward();
     const JPH::Vec3 velocity = impl->physicsWorld->bodyInterface().GetLinearVelocity(impl->bodyID);
@@ -306,16 +346,18 @@ void Car::processInput(GLFWwindow* window, float deltaTime)
     }
 
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
-        targetSteering += 1.0f;
+        desiredSteer += 1.0f;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
-        targetSteering -= 1.0f;
+        desiredSteer -= 1.0f;
 
-    const float steeringScale = 1.0f - 0.50f * std::clamp(speed / 120.0f, 0.0f, 1.0f);
-    targetSteering *= steeringScale;
+    const float clampedDt = std::min(deltaTime, 0.05f);
+    const float rawRate = desiredSteer == 0.0f ? 28.0f : 14.0f;
+    impl->rawSteering = glm::mix(impl->rawSteering, desiredSteer, 1.0f - std::exp(-rawRate * clampedDt));
 
-    const float steeringRate = targetSteering == 0.0f ? 24.0f : 18.0f;
-    const float blend = 1.0f - std::exp(-steeringRate * std::min(deltaTime, 0.05f));
-    impl->smoothedSteering = glm::mix(impl->smoothedSteering, targetSteering, blend);
+    const float steeringScale = 1.0f - 0.65f * std::clamp(speed / 110.0f, 0.0f, 1.0f);
+    const float targetWheelSteer = desiredSteer * steeringScale;
+    const float wheelRate = desiredSteer == 0.0f ? 28.0f : 16.0f;
+    impl->smoothedSteering = glm::mix(impl->smoothedSteering, targetWheelSteer, 1.0f - std::exp(-wheelRate * clampedDt));
 
     impl->controller->SetDriverInput(forwardInput, impl->smoothedSteering, brakeInput, handBrakeInput);
 }
@@ -323,6 +365,8 @@ void Car::processInput(GLFWwindow* window, float deltaTime)
 void Car::clearInput()
 {
     impl->smoothedSteering = 0.0f;
+    impl->rawSteering = 0.0f;
+    impl->handBrakeActive = false;
     impl->controller->SetDriverInput(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
@@ -401,8 +445,11 @@ void Car::flipUpright()
         wheel->SetAngularVelocity(0.0f);
 
     impl->smoothedSteering = 0.0f;
+    impl->rawSteering = 0.0f;
+    impl->handBrakeActive = false;
     impl->controller->SetDriverInput(0.0f, 0.0f, 0.0f, 0.0f);
     impl->crashTimer = 0.0f;
+    impl->pendingCrashSoundGain = 0.0f;
     impl->flipTimer = 0.0f;
     impl->airborneTimer = 0.0f;
     impl->hasBodyContact = false;
@@ -431,9 +478,12 @@ void Car::reset(const Terrain& terrain)
     }
 
     impl->smoothedSteering = 0.0f;
+    impl->rawSteering = 0.0f;
+    impl->handBrakeActive = false;
     impl->controller->SetDriverInput(0.0f, 0.0f, 0.0f, 0.0f);
     impl->controller->GetEngine().SetCurrentRPM(1000.0f);
     impl->crashTimer = 0.0f;
+    impl->pendingCrashSoundGain = 0.0f;
     impl->flipTimer = 0.0f;
     impl->airborneTimer = 0.0f;
     impl->hasBodyContact = false;
@@ -444,13 +494,23 @@ void Car::reset(const Terrain& terrain)
     impl->lastUprightYaw = std::atan2(-forward.x, -forward.z);
 }
 
-void Car::draw(const Shader& shader) const
+glm::mat4 Car::modelTransform() const
 {
     glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
     transform *= glm::mat4_cast(orientation);
     transform = glm::translate(transform, glm::vec3(0.0f, modelVerticalOffset, 0.0f));
     transform = glm::rotate(transform, modelHeadingOffset, glm::vec3(0.0f, 1.0f, 0.0f));
-    model.draw(shader, transform);
+    return transform;
+}
+
+void Car::draw(const Shader& shader) const
+{
+    model.draw(shader, modelTransform());
+}
+
+void Car::drawShadow(const Shader& shader) const
+{
+    model.drawShadow(shader, modelTransform());
 }
 
 const glm::vec3& Car::getPosition() const
@@ -470,4 +530,39 @@ glm::vec3 Car::getForward() const
 float Car::getSpeed() const
 {
     return speed;
+}
+
+float Car::getEngineRPM() const
+{
+    return impl->controller->GetEngine().GetCurrentRPM();
+}
+
+float Car::getSkidAmount() const
+{
+    float skidAmount = 0.0f;
+    int contactingWheels = 0;
+    for (const JPH::Wheel* wheel : impl->vehicle->GetWheels())
+    {
+        if (!wheel->HasContact())
+            continue;
+
+        const auto* wheelWV = static_cast<const JPH::WheelWV*>(wheel);
+        const float longitudinalSkid = std::clamp(std::abs(wheelWV->mLongitudinalSlip) / 6.0f, 0.0f, 1.0f);
+        const float lateralSkid = std::clamp((std::abs(wheelWV->mLateralSlip) - 0.08f) / 0.42f, 0.0f, 1.0f);
+        skidAmount += std::max(longitudinalSkid, lateralSkid);
+        ++contactingWheels;
+    }
+
+    if (contactingWheels == 0)
+        return 0.0f;
+
+    const float minimumSpeedBlend = std::clamp((speed - 6.0f) / 8.0f, 0.0f, 1.0f);
+    return (skidAmount / contactingWheels) * minimumSpeedBlend;
+}
+
+float Car::consumeCrashSoundGain()
+{
+    const float gain = impl->pendingCrashSoundGain;
+    impl->pendingCrashSoundGain = 0.0f;
+    return gain;
 }

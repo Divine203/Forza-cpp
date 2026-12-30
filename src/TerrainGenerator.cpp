@@ -23,8 +23,11 @@ TerrainGenerator::TerrainGenerator(unsigned int seed)
 
 float TerrainGenerator::heightAt(float x, float z) const
 {
-    const float naturalHeight = naturalHeightAt(x, z);
     const float distanceFromRoad = std::abs(x - RoadPath::centerX(z));
+    if (distanceFromRoad <= RoadPath::width * 0.5f + 2.0f)
+        return roadHeightAt(z);
+
+    const float naturalHeight = naturalHeightAt(x, z);
     if (distanceFromRoad >= RoadPath::shoulderWidth)
         return naturalHeight;
 

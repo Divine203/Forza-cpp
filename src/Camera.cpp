@@ -69,7 +69,7 @@ void Camera::updateFollow(
         followTarget.y = glm::mix(followTarget.y, desiredTarget.y, heightBlend);
 
         const float yawDifference = std::remainder(carYaw - trackedCarYaw, glm::two_pi<float>());
-        const float rotationRate = followRotationSmoothing + speedFactor * 2.5f;
+        const float rotationRate = followRotationSmoothing + speedFactor * 3.5f;
         const float rotationBlend = 1.0f - std::exp(-rotationRate * deltaTime);
         trackedCarYaw += yawDifference * rotationBlend;
 

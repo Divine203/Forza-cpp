@@ -278,10 +278,10 @@ The city is primarily an environmental backdrop. Buildings do not need interiors
 - [ ] Implement camera follow system.
 - [ ] Implement camera smoothing.
 - [ ] Implement speed-sensitive camera effects.
-- [ ] Implement basic vehicle audio.
-- [ ] Implement engine pitch based on RPM.
-- [ ] Implement tire skid sounds.
-- [ ] Implement collision sounds.
+- [x] Implement basic vehicle audio.
+- [x] Implement engine pitch based on RPM.
+- [x] Implement tire skid sounds.
+- [x] Implement collision sounds.
 
 **Milestone:** A fully controllable sports car with convincing driving physics and responsive handling.
 

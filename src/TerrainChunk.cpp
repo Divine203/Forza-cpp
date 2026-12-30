@@ -1,17 +1,19 @@
 #include "TerrainChunk.h"
 
-#include "TerrainGenerator.h"
-
 #include "PhysicsLayers.h"
 #include "PhysicsWorld.h"
+#include "RoadPath.h"
+#include "TerrainGenerator.h"
 
 #include <GL/glew.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
-#include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,8 +21,36 @@
 TerrainChunk::TerrainChunk(int chunkX, int chunkZ, const TerrainGenerator& generator, PhysicsWorld& physics)
     : road(chunkX, chunkZ, generator), physicsWorld(&physics)
 {
-    createMesh(chunkX, chunkZ, generator);
-    createPhysicsBody(chunkX, chunkZ, generator);
+    constexpr int paddedWidth = segmentCount + 3;
+    constexpr float cellSize = size / segmentCount;
+    const float startX = chunkX * size;
+    const float startZ = chunkZ * size;
+
+    std::vector<float> paddedHeights(paddedWidth * paddedWidth);
+    float minY = std::numeric_limits<float>::max();
+    float maxY = std::numeric_limits<float>::lowest();
+
+    for (int row = 0; row < paddedWidth; ++row)
+    {
+        const float z = startZ + (row - 1) * cellSize;
+        for (int col = 0; col < paddedWidth; ++col)
+        {
+            const float x = startX + (col - 1) * cellSize;
+            const float h = generator.heightAt(x, z);
+            paddedHeights[row * paddedWidth + col] = h;
+            if (row >= 1 && row <= segmentCount + 1 && col >= 1 && col <= segmentCount + 1)
+            {
+                minY = std::min(minY, h);
+                maxY = std::max(maxY, h);
+            }
+        }
+    }
+
+    boundsMin = glm::vec3(startX, minY - 1.0f, startZ);
+    boundsMax = glm::vec3(startX + size, maxY + 1.0f, startZ + size);
+
+    createMesh(chunkX, chunkZ, paddedHeights);
+    createPhysicsBody(chunkX, chunkZ, paddedHeights);
 }
 
 TerrainChunk::~TerrainChunk()
@@ -48,7 +78,17 @@ void TerrainChunk::drawRoad() const
     road.draw();
 }
 
-void TerrainChunk::createMesh(int chunkX, int chunkZ, const TerrainGenerator& generator)
+const glm::vec3& TerrainChunk::minBounds() const
+{
+    return boundsMin;
+}
+
+const glm::vec3& TerrainChunk::maxBounds() const
+{
+    return boundsMax;
+}
+
+void TerrainChunk::createMesh(int chunkX, int chunkZ, const std::vector<float>& paddedHeights)
 {
     struct Vertex
     {
@@ -57,25 +97,32 @@ void TerrainChunk::createMesh(int chunkX, int chunkZ, const TerrainGenerator& ge
     };
 
     constexpr int verticesPerRow = segmentCount + 1;
+    constexpr int paddedWidth = segmentCount + 3;
     constexpr float cellSize = size / segmentCount;
     const float startX = chunkX * size;
     const float startZ = chunkZ * size;
+
+    auto samplePadded = [&](int paddedRow, int paddedCol) {
+        return paddedHeights[paddedRow * paddedWidth + paddedCol];
+    };
 
     std::vector<Vertex> vertices;
     vertices.reserve(verticesPerRow * verticesPerRow);
 
     for (int row = 0; row < verticesPerRow; ++row)
     {
+        const int pRow = row + 1;
+        const float z = startZ + row * cellSize;
         for (int column = 0; column < verticesPerRow; ++column)
         {
+            const int pCol = column + 1;
             const float x = startX + column * cellSize;
-            const float z = startZ + row * cellSize;
-            const float y = generator.heightAt(x, z);
+            const float y = samplePadded(pRow, pCol);
 
-            const float leftHeight = generator.heightAt(x - cellSize, z);
-            const float rightHeight = generator.heightAt(x + cellSize, z);
-            const float lowerHeight = generator.heightAt(x, z - cellSize);
-            const float higherHeight = generator.heightAt(x, z + cellSize);
+            const float leftHeight = samplePadded(pRow, pCol - 1);
+            const float rightHeight = samplePadded(pRow, pCol + 1);
+            const float lowerHeight = samplePadded(pRow - 1, pCol);
+            const float higherHeight = samplePadded(pRow + 1, pCol);
             const glm::vec3 normal = glm::normalize(glm::vec3(
                 leftHeight - rightHeight,
                 2.0f * cellSize,
@@ -125,11 +172,12 @@ void TerrainChunk::createMesh(int chunkX, int chunkZ, const TerrainGenerator& ge
     glBindVertexArray(0);
 }
 
-
-void TerrainChunk::createPhysicsBody(int chunkX, int chunkZ, const TerrainGenerator& generator)
+void TerrainChunk::createPhysicsBody(int chunkX, int chunkZ, const std::vector<float>& paddedHeights)
 {
     constexpr int verticesPerRow = segmentCount + 1;
+    constexpr int paddedWidth = segmentCount + 3;
     constexpr float cellSize = size / segmentCount;
+    constexpr float roadHalfWidth = RoadPath::width * 0.5f;
     const float startX = chunkX * size;
     const float startZ = chunkZ * size;
 
@@ -140,11 +188,15 @@ void TerrainChunk::createPhysicsBody(int chunkX, int chunkZ, const TerrainGenera
 
     for (int row = 0; row < verticesPerRow; ++row)
     {
+        const float z = startZ + row * cellSize;
+        const float roadCenterX = RoadPath::centerX(z);
         for (int column = 0; column < verticesPerRow; ++column)
         {
             const float x = startX + column * cellSize;
-            const float z = startZ + row * cellSize;
-            vertices.emplace_back(x, generator.collisionHeightAt(x, z), z);
+            const float distanceFromRoad = std::abs(x - roadCenterX);
+            const float roadOffset = 0.12f * (1.0f - glm::smoothstep(roadHalfWidth, roadHalfWidth + 2.0f, distanceFromRoad));
+            const float h = paddedHeights[(row + 1) * paddedWidth + (column + 1)] + roadOffset;
+            vertices.emplace_back(x, h, z);
         }
     }
 

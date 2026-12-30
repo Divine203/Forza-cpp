@@ -66,6 +66,7 @@ void Road::createMesh(int chunkX, int chunkZ, const TerrainGenerator& generator)
     {
         glm::vec3 position;
         glm::vec3 normal;
+        glm::vec2 roadCoords;
     };
 
     constexpr int segmentsPerChunk = static_cast<int>(TerrainChunk::size / RoadPath::segmentLength);
@@ -107,7 +108,7 @@ void Road::createMesh(int chunkX, int chunkZ, const TerrainGenerator& generator)
             const float across = static_cast<float>(lateral) / lateralSegments;
             glm::vec3 position = glm::mix(leftEdge, rightEdge, across);
             position.y = heightFromTerrainMesh(generator, position.x, position.z) + heightOffset;
-            vertices.push_back({position, normal});
+            vertices.push_back({position, normal, glm::vec2(across, z)});
         }
     };
 
@@ -160,6 +161,9 @@ void Road::createMesh(int chunkX, int chunkZ, const TerrainGenerator& generator)
 
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, normal)));
     glEnableVertexAttribArray(1);
+
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, roadCoords)));
+    glEnableVertexAttribArray(2);
 
     glBindVertexArray(0);
 }
